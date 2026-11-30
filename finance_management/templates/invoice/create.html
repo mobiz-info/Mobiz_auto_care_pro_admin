@@ -1216,10 +1216,34 @@
                     <input type="tel" id="counter_phone" class="form-control"
                         placeholder="e.g. 9876543210 or 0501234567">
                 </div>
-                <div class="form-group" style="margin-bottom:16px;">
+                <div class="form-group" style="margin-bottom:12px;">
+                    <label>Customer Type <span style="color:#94a3b8; font-weight:400; font-size:0.8rem;">(Optional)</span></label>
+                    <select id="counter_customer_type" class="form-control">
+                        <option value="">Select Customer Type</option>
+                        {% for ct in customer_types %}
+                        <option value="{{ ct.id }}">{{ ct.name }}</option>
+                        {% endfor %}
+                    </select>
+                </div>
+                <div class="form-group" style="margin-bottom:12px;">
+                    <label>Address <span style="color:#94a3b8; font-weight:400; font-size:0.8rem;">(Optional)</span></label>
+                    <input type="text" id="counter_address" class="form-control"
+                        placeholder="Enter customer address">
+                </div>
+                <div class="form-group" style="margin-bottom:12px;">
+                    <label>Emirate / State <span style="color:#94a3b8; font-weight:400; font-size:0.8rem;">(Optional)</span></label>
+                    <input type="text" id="counter_state" class="form-control"
+                        placeholder="e.g. Dubai, Abu Dhabi">
+                </div>
+                <div class="form-group" style="margin-bottom:12px;">
                     <label>TRN Number <span style="color:#94a3b8; font-weight:400; font-size:0.8rem;">(Optional)</span></label>
                     <input type="text" id="counter_trn" class="form-control"
                         placeholder="e.g. 100234567800003">
+                </div>
+                <div class="form-group" style="margin-bottom:16px;">
+                    <label>TIN Number <span style="color:#94a3b8; font-weight:400; font-size:0.8rem;">(Optional)</span></label>
+                    <input type="text" id="counter_tin" class="form-control"
+                        placeholder="Enter TIN number">
                 </div>
                 <div id="counter_error" style="display:none; color:#b91c1c; margin-bottom:12px;"></div>
                 <button type="submit" class="search-btn"
@@ -1630,6 +1654,10 @@
         window.directSaleCustomerPhone = customer.phone || '';
         window.directSaleCustomerName = customer.name || 'Walk-in Customer';
         window.directSaleCustomerTrn = customer.tax_number || '';
+        window.directSaleCustomerTypeId = customer.customer_type_id || '';
+        window.directSaleCustomerAddress = customer.address || '';
+        window.directSaleCustomerState = customer.state || '';
+        window.directSaleCustomerTin = customer.tin_number || '';
 
         document.getElementById('active_branch_label').innerText = branchName;
         const custDisplay = customer.name
@@ -1671,6 +1699,10 @@
         const phoneInput = document.getElementById('counter_phone');
         const trnInput = document.getElementById('counter_trn');
         const nameInput = document.getElementById('counter_name');
+        const typeSelect = document.getElementById('counter_customer_type');
+        const addressInput = document.getElementById('counter_address');
+        const stateInput = document.getElementById('counter_state');
+        const tinInput = document.getElementById('counter_tin');
         const err = document.getElementById('counter_error');
         if (err) err.style.display = 'none';
 
@@ -1683,6 +1715,10 @@
         }
         if (nameInput) nameInput.value = '';
         if (trnInput) trnInput.value = '';
+        if (typeSelect) typeSelect.value = '';
+        if (addressInput) addressInput.value = '';
+        if (stateInput) stateInput.value = '';
+        if (tinInput) tinInput.value = '';
         document.getElementById('quickCounterSaleModal').style.display = 'flex';
     }
 
@@ -1691,6 +1727,10 @@
         const phone = document.getElementById('counter_phone').value.trim();
         const name = document.getElementById('counter_name').value.trim();
         const trn = document.getElementById('counter_trn')?.value.trim() || '';
+        const customerTypeId = document.getElementById('counter_customer_type')?.value || '';
+        const address = document.getElementById('counter_address')?.value.trim() || '';
+        const state = document.getElementById('counter_state')?.value.trim() || '';
+        const tin = document.getElementById('counter_tin')?.value.trim() || '';
         const branchId = document.getElementById('branch_select').value;
         const err = document.getElementById('counter_error');
 
@@ -1704,8 +1744,19 @@
 
         closeModal('quickCounterSaleModal');
 
+        const quickCustomerPayload = {
+            id: '',
+            name: name,
+            phone: phone,
+            tax_number: trn,
+            customer_type_id: customerTypeId,
+            address: address,
+            state: state,
+            tin_number: tin,
+        };
+
         if (!phone) {
-            proceedWithCounterSale({ id: '', name: name, phone: '', tax_number: trn });
+            proceedWithCounterSale(quickCustomerPayload);
             return;
         }
 
@@ -1716,13 +1767,17 @@
                 if (data.success && data.customer) {
                     currentCustomer = data.customer;
                     if (trn) currentCustomer.tax_number = trn;
+                    if (customerTypeId) currentCustomer.customer_type_id = customerTypeId;
+                    if (address) currentCustomer.address = address;
+                    if (state) currentCustomer.state = state;
+                    if (tin) currentCustomer.tin_number = tin;
                     proceedWithCounterSale(currentCustomer);
                 } else {
-                    proceedWithCounterSale({ id: '', name: name, phone: phone, tax_number: trn });
+                    proceedWithCounterSale(quickCustomerPayload);
                 }
             })
             .catch(() => {
-                proceedWithCounterSale({ id: '', name: name, phone: phone, tax_number: trn });
+                proceedWithCounterSale(quickCustomerPayload);
             });
     }
 
@@ -3014,6 +3069,10 @@
             customer_phone: window.directSaleCustomerPhone || '',
             customer_name: window.directSaleCustomerName || '',
             customer_trn: window.directSaleCustomerTrn || '',
+            customer_type_id: window.directSaleCustomerTypeId || '',
+            customer_address: window.directSaleCustomerAddress || '',
+            customer_state: window.directSaleCustomerState || '',
+            customer_tin: window.directSaleCustomerTin || '',
             vehicle_id: isDirectSale ? null : (vehicleId || null),
             is_direct_sale: isDirectSale,
             branch_id: branchId,

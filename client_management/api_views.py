@@ -1559,6 +1559,30 @@ def api_create_invoice(request):
         role = user.profile.role.name if user.profile.role else None
 
         cust_trn = (data.get('customer_trn') or data.get('trn_number') or data.get('tax_number') or '').strip()
+        cust_tin = (data.get('customer_tin') or data.get('tin_number') or '').strip()
+        cust_address = (data.get('customer_address') or data.get('address') or '').strip()
+        cust_state = (data.get('customer_state') or data.get('state') or '').strip()
+        cust_type_id = (data.get('customer_type_id') or '').strip()
+
+        def _sync_quick_customer_fields(c_obj_inst):
+            changed_fields = []
+            if cust_trn and c_obj_inst.tax_number != cust_trn:
+                c_obj_inst.tax_number = cust_trn
+                changed_fields.append('tax_number')
+            if cust_tin and c_obj_inst.tin_number != cust_tin:
+                c_obj_inst.tin_number = cust_tin
+                changed_fields.append('tin_number')
+            if cust_address and c_obj_inst.address != cust_address:
+                c_obj_inst.address = cust_address
+                changed_fields.append('address')
+            if cust_state and c_obj_inst.state != cust_state:
+                c_obj_inst.state = cust_state
+                changed_fields.append('state')
+            if cust_type_id and str(c_obj_inst.customer_type_id or '') != cust_type_id:
+                c_obj_inst.customer_type_id = cust_type_id
+                changed_fields.append('customer_type')
+            if changed_fields:
+                c_obj_inst.save(update_fields=changed_fields)
 
         customer = None
         if customer_id:
@@ -1568,9 +1592,8 @@ def api_create_invoice(request):
             elif role == 'COMPANY_ADMIN' and user.profile.company:
                 customer_qs = customer_qs.filter(company=user.profile.company)
             customer = customer_qs.first()
-            if customer and cust_trn and customer.tax_number != cust_trn:
-                customer.tax_number = cust_trn
-                customer.save(update_fields=['tax_number'])
+            if customer:
+                _sync_quick_customer_fields(customer)
 
         if not customer:
             cust_phone = (data.get('customer_phone') or data.get('phone') or '').strip()
@@ -1603,15 +1626,18 @@ def api_create_invoice(request):
                 elif c_obj:
                     cust_qs = cust_qs.filter(company=c_obj)
                 customer = cust_qs.first()
-                if customer and cust_trn and customer.tax_number != cust_trn:
-                    customer.tax_number = cust_trn
-                    customer.save(update_fields=['tax_number'])
+                if customer:
+                    _sync_quick_customer_fields(customer)
 
             if not customer and (cust_phone or is_direct_sale):
                 customer = Customer.objects.create(
                     name=cust_name or 'Walk-in Customer',
                     phone=cust_phone,
+                    customer_type_id=cust_type_id or None,
+                    address=cust_address or None,
+                    state=cust_state or None,
                     tax_number=cust_trn or None,
+                    tin_number=cust_tin or None,
                     company=c_obj,
                     branch=b_obj,
                     creator=user,
