@@ -248,19 +248,29 @@
     <!-- Header -->
     <table class="header-table">
         <tr>
-            <td style="width: 50%;">
+            <td style="width: 55%;">
                 <div style="font-size: 13pt; font-weight: 900; color: #000000;">
-                    {{ company.name|default:"Mobiz Autocare Pro" }}
+                    {{ company.company_name|default:company.business_name|default:"Auto Care" }}
                 </div>
                 <div class="company-header-meta">
-                    {% if company.address %}{{ company.address }}<br>{% endif %}
-                    {% if company.trn %}<strong>TRN / Tax ID:</strong> {{ company.trn }}<br>{% endif %}
-                    {% if branch.name %}<strong>Branch:</strong> {{ branch.name }} &bull; {% endif %}
-                    {% if company.phone %}<strong>Ph:</strong> {{ company.phone }}{% endif %}
+                    {% if company.address %}
+                        {{ company.address|linebreaksbr }}<br>
+                    {% elif branch.address %}
+                        {{ branch.address|linebreaksbr }}<br>
+                    {% endif %}
+                    {% if company.gst_number %}
+                        <strong>TRN / Tax ID:</strong> {{ company.gst_number }}<br>
+                    {% elif branch.gst_number %}
+                        <strong>TRN / Tax ID:</strong> {{ branch.gst_number }}<br>
+                    {% endif %}
+                    {% if branch.name %}<strong>Branch:</strong> {{ branch.name }}{% endif %}
+                    {% if company.phone %}{% if branch.name %} &bull; {% endif %}<strong>Ph:</strong> {{ company.phone }}{% elif branch.phone %}{% if branch.name %} &bull; {% endif %}<strong>Ph:</strong> {{ branch.phone }}{% endif %}
                 </div>
             </td>
-            <td style="width: 50%; text-align: right;" class="company-header-box">
-                {% if company.logo_color %}
+            <td style="width: 45%; text-align: right;" class="company-header-box">
+                {% if company_logo %}
+                <img src="{{ company_logo }}" alt="Company Logo" class="company-logo">
+                {% elif company.logo_color %}
                 <img src="{{ company.logo_color.url }}" alt="Company Logo" class="company-logo">
                 {% elif company.logo_bw %}
                 <img src="{{ company.logo_bw.url }}" alt="Company Logo" class="company-logo">
@@ -289,7 +299,7 @@
         </tr>
         <tr>
             <td class="info-label">Designation:</td>
-            <td class="info-val">{{ staff.get_designation_display }}</td>
+            <td class="info-val">{{ staff.designation_obj.name|default:staff.get_designation_display|default:staff.designation }}</td>
             <td class="info-label">Branch:</td>
             <td class="info-val">{{ staff.branch.name }}</td>
         </tr>

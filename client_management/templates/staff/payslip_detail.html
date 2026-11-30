@@ -268,8 +268,35 @@
             <a href="{% url 'staff_payslip_pdf' staff.id year month %}" target="_blank" class="btn-primary" style="padding: 9px 18px; border-radius: 10px; display: inline-flex; align-items: center; gap: 8px; text-decoration: none; background: #dc2626; font-weight: 600;">
                 <i class="ph-bold ph-file-pdf"></i> Download PDF
             </a>
+            <button type="button" onclick="sharePayslipPdf()" class="btn-primary" style="padding: 9px 18px; border-radius: 10px; display: inline-flex; align-items: center; gap: 8px; border: none; cursor: pointer; background: #16a34a; color: #fff; font-weight: 600;">
+                <i class="ph-bold ph-share-network"></i> Share
+            </button>
         </div>
     </div>
+
+<script>
+async function sharePayslipPdf() {
+    const pdfUrl = "{% url 'staff_payslip_pdf' staff.id year month %}";
+    const fileName = "Payslip_{{ staff.name|slugify }}_{{ year }}_{{ month }}.pdf";
+    try {
+        if (navigator.share) {
+            const resp = await fetch(pdfUrl);
+            const blob = await resp.blob();
+            const file = new File([blob], fileName, { type: 'application/pdf' });
+            if (navigator.canShare && navigator.canShare({ files: [file] })) {
+                await navigator.share({
+                    title: 'Salary Payslip - {{ staff.name }} ({{ month_name }})',
+                    files: [file]
+                });
+                return;
+            }
+        }
+    } catch (e) {}
+    const fullUrl = window.location.origin + pdfUrl;
+    const msg = encodeURIComponent(`Salary Payslip for {{ staff.name }} ({{ month_name }}):\nNet Salary: {{ currency_symbol }} {{ net_salary|floatformat:2 }}\nPDF: ${fullUrl}`);
+    window.open(`https://wa.me/?text=${msg}`, '_blank');
+}
+</script>
 
     <!-- Net Salary Highlight Banner -->
     <div class="net-banner">

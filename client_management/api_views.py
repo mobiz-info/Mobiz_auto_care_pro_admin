@@ -6045,15 +6045,29 @@ def api_staff_payslip_pdf(request):
     if company and getattr(company, 'country', None) and company.country.currency_symbol:
         currency_symbol = company.country.currency_symbol
 
+    company_logo = None
+    if company:
+        logo_field = getattr(company, 'logo_color', None) or getattr(company, 'logo_bw', None)
+        if logo_field:
+            try:
+                if hasattr(logo_field, 'path') and os.path.exists(logo_field.path):
+                    company_logo = 'file://' + os.path.abspath(logo_field.path)
+                elif hasattr(logo_field, 'url'):
+                    company_logo = request.build_absolute_uri(logo_field.url)
+            except Exception:
+                pass
+
     context = {
         **data,
         'company': company,
+        'branch': staff.branch,
+        'company_logo': company_logo,
         'currency_symbol': currency_symbol,
-        'generated_date': timezone.now().date(),
+        'generated_date': timezone.now().date().strftime('%d %b %Y'),
     }
 
     html_content = render_to_string('staff/payslip_pdf.html', context)
-    pdf_bytes = HTML(string=html_content).write_pdf()
+    pdf_bytes = HTML(string=html_content, base_url=request.build_absolute_uri('/')).write_pdf()
 
     filename = f"Payslip_{staff.name.replace(' ', '_')}_{year}_{month:02d}.pdf"
     response = HttpResponse(pdf_bytes, content_type='application/pdf')
