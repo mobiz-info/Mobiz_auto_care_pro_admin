@@ -4433,6 +4433,27 @@ def api_job_card_list(request):
             Q(customer__phone__icontains=search)
         )
 
+    # Date range filter (from_date / to_date)
+    from datetime import datetime as dt_parser
+    from_date_str = request.GET.get('from_date', '').strip()
+    to_date_str = request.GET.get('to_date', '').strip()
+    if from_date_str:
+        for fmt in ('%Y-%m-%d', '%d-%m-%Y'):
+            try:
+                f_dt = dt_parser.strptime(from_date_str, fmt).date()
+                qs = qs.filter(job_date__gte=f_dt)
+                break
+            except ValueError:
+                continue
+    if to_date_str:
+        for fmt in ('%Y-%m-%d', '%d-%m-%Y'):
+            try:
+                t_dt = dt_parser.strptime(to_date_str, fmt).date()
+                qs = qs.filter(job_date__lte=t_dt)
+                break
+            except ValueError:
+                continue
+
     job_cards_data = []
     for jc in qs.order_by('-date_added'):
         v = jc.vehicle
