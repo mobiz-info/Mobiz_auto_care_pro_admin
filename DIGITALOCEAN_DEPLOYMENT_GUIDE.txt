@@ -1,0 +1,211 @@
+================================================================================
+MOBIZ AUTOCARE PRO / WASH PILOT - DIGITALOCEAN DEPLOYMENT & NEW PORT SETUP GUIDE
+================================================================================
+
+This guide explains how to deploy the Django project to a DigitalOcean Ubuntu
+droplet and run it on a NEW PORT using Gunicorn (systemd socket + service) and
+Nginx.
+
+Example placeholders used in this guide:
+  - Project folder name : car_wash_new     (replace with your app name)
+  - New Port            : 8090             (replace with your desired port)
+  - Server IP / Domain  : 68.183.94.11     (replace with your droplet IP/domain)
+  - Linux user          : mobiz            (existing webapp user)
+
+--------------------------------------------------------------------------------
+STEP 1: CONNECT TO SERVER & CHECK PORT AVAILABILITY
+--------------------------------------------------------------------------------
+ssh root@68.183.94.11
+
+Check if the new port (e.g., 8090) is already in use:
+  ss -tulpn | grep :8090
+
+(If there is no output, the port is free.)
+
+--------------------------------------------------------------------------------
+STEP 2: INSTALL SYSTEM PACKAGES (SKIP IF ALREADY INSTALLED ON SERVER)
+--------------------------------------------------------------------------------
+apt update
+apt install -y python3 python3-venv python3-dev default-libmysqlclient-dev \
+               build-essential pkg-config nginx git \
+               libpango-1.0-0 libpangocairo-1.0-0 libgdk-pixbuf2.0-0 \
+               libffi-dev shared-mime-info
+
+--------------------------------------------------------------------------------
+STEP 3: CREATE DIRECTORY & CLONE PROJECT
+--------------------------------------------------------------------------------
+mkdir -p /home/mobiz/webapps/car_wash_new
+cd /home/mobiz/webapps/car_wash_new
+
+Clone the repository into "live":
+  git clone <YOUR_GITHUB_REPO_URL> live
+  cd live
+
+--------------------------------------------------------------------------------
+STEP 4: CREATE VIRTUALENV & INSTALL DEPENDENCIES
+--------------------------------------------------------------------------------
+python3 -m venv /home/mobiz/webapps/car_wash_new/venv
+source /home/mobiz/webapps/car_wash_new/venv/bin/activate
+
+pip install --upgrade pip
+pip install -r requirements.txt
+pip install gunicorn
+
+--------------------------------------------------------------------------------
+STEP 5: CONFIGURE .env FILE
+--------------------------------------------------------------------------------
+Create /home/mobiz/webapps/car_wash_new/live/.env:
+  nano /home/mobiz/webapps/car_wash_new/live/.env
+
+Add your environment variables:
+  SECRET_KEY=your-unique-django-secret-key
+  DEBUG=False
+  ALLOWED_HOSTS=68.183.94.11,localhost,127.0.0.1
+  DB_NAME=your_database_name
+  DB_USER=your_db_user
+  DB_PASSWORD=your_db_password
+  DB_HOST=your_db_host
+  DB_PORT=25060
+
+(Also make sure your database exists and is accessible from the droplet.)
+
+--------------------------------------------------------------------------------
+STEP 6: RUN MIGRATIONS, SEED DATA & COLLECT STATIC FILES
+--------------------------------------------------------------------------------
+cd /home/mobiz/webapps/car_wash_new/live
+/home/mobiz/webapps/car_wash_new/venv/bin/python manage.py migrate --noinput
+/home/mobiz/webapps/car_wash_new/venv/bin/python seed_countries.py
+/home/mobiz/webapps/car_wash_new/venv/bin/python seed_inspection_checklist.py
+/home/mobiz/webapps/car_wash_new/venv/bin/python manage.py collectstatic --noinput
+
+Optional: Create a superuser if using a fresh database:
+  /home/mobiz/webapps/car_wash_new/venv/bin/python manage.py createsuperuser
+
+Set proper folder ownership:
+  chown -R mobiz:www-data /home/mobiz/webapps/car_wash_new
+
+--------------------------------------------------------------------------------
+STEP 7: CREATE SYSTEMD SOCKET & SERVICE FOR GUNICORN
+--------------------------------------------------------------------------------
+1) Create the socket file:
+   nano /etc/systemd/system/car_wash_new.socket
+
+Paste:
+[Unit]
+Description=car_wash_new socket
+
+[Socket]
+ListenStream=/home/mobiz/webapps/car_wash_new/car_wash_new.sock
+
+[Install]
+WantedBy=sockets.target
+
+
+2) Create the service file:
+   nano /etc/systemd/system/car_wash_new.service
+
+Paste:
+[Unit]
+Description=gunicorn daemon for car_wash_new
+Requires=car_wash_new.socket
+After=network.target
+
+[Service]
+User=mobiz
+Group=www-data
+WorkingDirectory=/home/mobiz/webapps/car_wash_new/live
+
+ExecStart=/home/mobiz/webapps/car_wash_new/venv/bin/gunicorn \
+          --workers 3 \
+          --timeout 3600 \
+          --access-logfile - \
+          --bind unix:/home/mobiz/webapps/car_wash_new/car_wash_new.sock \
+          wash_pilot.wsgi:application
+
+[Install]
+WantedBy=multi-user.target
+
+
+3) Enable & start the socket and service:
+   systemctl daemon-reload
+   systemctl enable --now car_wash_new.socket
+   systemctl enable --now car_wash_new.service
+   systemctl status car_wash_new.service --no-pager
+
+--------------------------------------------------------------------------------
+STEP 8: CONFIGURE NGINX ON THE NEW PORT (e.g., 8090)
+--------------------------------------------------------------------------------
+Create a new Nginx site configuration:
+  nano /etc/nginx/sites-available/car_wash_new
+
+Paste:
+server {
+    listen 8090;
+    server_name 68.183.94.11;
+    client_max_body_size 100M;
+
+    location = /favicon.ico { access_log off; log_not_found off; }
+
+    location /static/ {
+        alias /home/mobiz/webapps/car_wash_new/live/staticfiles/;
+    }
+
+    location /client_logos/ {
+        alias /home/mobiz/webapps/car_wash_new/live/client_logos/;
+    }
+
+    location /client_seals/ {
+        alias /home/mobiz/webapps/car_wash_new/live/client_seals/;
+    }
+
+    location /media/ {
+        root /home/mobiz/webapps/car_wash_new/live;
+    }
+
+    location / {
+        include proxy_params;
+        proxy_pass http://unix:/home/mobiz/webapps/car_wash_new/car_wash_new.sock;
+        proxy_connect_timeout 3600;
+        proxy_send_timeout 3600;
+        proxy_read_timeout 3600;
+    }
+}
+
+Enable the site & reload Nginx:
+  ln -s /etc/nginx/sites-available/car_wash_new /etc/nginx/sites-enabled/
+  nginx -t
+  systemctl reload nginx
+
+--------------------------------------------------------------------------------
+STEP 9: ALLOW THE NEW PORT IN FIREWALL (UFW & DIGITALOCEAN CLOUD FIREWALL)
+--------------------------------------------------------------------------------
+1) On the droplet (UFW):
+   ufw allow 8090/tcp
+   ufw status
+
+2) In DigitalOcean Dashboard (if Cloud Firewall is attached to your droplet):
+   Go to Networking -> Firewalls -> Inbound Rules -> Add Custom TCP Rule for
+   port 8090.
+
+--------------------------------------------------------------------------------
+STEP 10: VERIFY & ACCESS
+--------------------------------------------------------------------------------
+Open in browser:
+  http://68.183.94.11:8090/
+
+--------------------------------------------------------------------------------
+FUTURE CODE UPDATES (RE-DEPLOY COMMANDS)
+--------------------------------------------------------------------------------
+cd /home/mobiz/webapps/car_wash_new/live
+git pull origin main
+/home/mobiz/webapps/car_wash_new/venv/bin/python manage.py migrate --noinput
+/home/mobiz/webapps/car_wash_new/venv/bin/python manage.py collectstatic --noinput
+systemctl restart car_wash_new.service
+
+--------------------------------------------------------------------------------
+TROUBLESHOOTING LOGS
+--------------------------------------------------------------------------------
+  journalctl -u car_wash_new.service -n 50 --no-pager
+  tail -n 50 /var/log/nginx/error.log
+================================================================================
+
