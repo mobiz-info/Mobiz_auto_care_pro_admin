@@ -334,11 +334,16 @@ def api_dashboard_stats(request):
         invoice__is_deleted=False,
         is_deleted=False,
         payment_mode='cash',
+        created_at__date=today,
     )
-    cash_expenses_qs = ExpenseEntry.objects.filter(is_deleted=False).exclude(
+    cash_expenses_qs = ExpenseEntry.objects.filter(
+        expense_date=today,
+        is_deleted=False,
+    ).exclude(
         expense__expense_head__name__iexact='Purchase'
     )
     cash_supplier_payments_qs = SupplierPayment.objects.filter(
+        payment_date=today,
         is_deleted=False,
         payment_mode='CASH',
     )
