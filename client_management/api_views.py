@@ -310,13 +310,30 @@ def api_dashboard_stats(request):
     today_invoices = all_invoices.filter(date=today)
 
     # Today stats
-    today_jobs   = today_invoices.count()
-    today_revenue = today_invoices.aggregate(t=Sum('total'))['t'] or Decimal('0')
-    today_collected = today_invoices.aggregate(c=Sum('amount_collected'))['c'] or Decimal('0')
-
-    # Today Net Profit (Revenue - Expense)
     from master.models import ExpenseEntry, SupplierPayment
     from finance_management.models import Receipt
+
+    today_jobs   = today_invoices.count()
+    today_revenue = today_invoices.aggregate(t=Sum('total'))['t'] or Decimal('0')
+
+    today_receipts_qs = Receipt.objects.filter(
+        invoice__in=all_invoices,
+        invoice__is_deleted=False,
+        is_deleted=False,
+        created_at__date=today,
+    )
+    today_collected = today_receipts_qs.aggregate(c=Sum('amount'))['c'] or Decimal('0')
+    collected_cash = today_receipts_qs.filter(payment_mode__iexact='cash').aggregate(c=Sum('amount'))['c'] or Decimal('0')
+    collected_card = today_receipts_qs.filter(payment_mode__iexact='card').aggregate(c=Sum('amount'))['c'] or Decimal('0')
+    collected_digital = today_receipts_qs.exclude(
+        payment_mode__iexact='cash'
+    ).exclude(
+        payment_mode__iexact='card'
+    ).aggregate(c=Sum('amount'))['c'] or Decimal('0')
+    collected_today_bills = today_receipts_qs.filter(invoice__date=today).aggregate(c=Sum('amount'))['c'] or Decimal('0')
+    collected_old_outstanding = today_receipts_qs.exclude(invoice__date=today).aggregate(c=Sum('amount'))['c'] or Decimal('0')
+
+    # Today Net Profit (Revenue - Expense)
     today_expenses_qs = ExpenseEntry.objects.filter(expense_date=today, is_deleted=False)
     if role == 'BRANCH_ADMIN' and hasattr(user, 'managed_branch'):
         today_expenses_qs = today_expenses_qs.filter(branch=user.managed_branch)
@@ -441,6 +458,14 @@ def api_dashboard_stats(request):
         'total_jobs': today_jobs,        # backward compat
         'today_revenue': str(today_revenue),
         'today_collected': str(today_collected),
+        'collected_breakdown': {
+            'cash': str(collected_cash),
+            'digital_payments': str(collected_digital),
+            'card': str(collected_card),
+            'today_bills': str(collected_today_bills),
+            'old_outstanding': str(collected_old_outstanding),
+            'total': str(today_collected),
+        },
         'today_expense': str(today_expense),
         'today_net_profit': str(today_net_profit),
         'cash_in_hand': str(cash_in_hand),
