@@ -225,9 +225,13 @@ class ExpenseEntry(BaseModel):
     )
 
     PAYMENT_MODE_CASH = 'CASH'
+    PAYMENT_MODE_DIGITAL = 'DIGITAL_PAYMENT'
+    PAYMENT_MODE_CARD = 'CARD'
     PAYMENT_MODE_BANK = 'BANK'
     PAYMENT_MODE_CHOICES = (
         (PAYMENT_MODE_CASH, 'Cash'),
+        (PAYMENT_MODE_DIGITAL, 'Digital Payment'),
+        (PAYMENT_MODE_CARD, 'Card'),
         (PAYMENT_MODE_BANK, 'Bank'),
     )
     payment_mode = models.CharField(

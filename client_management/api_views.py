@@ -5343,6 +5343,8 @@ def api_get_all_expenses(request):
                 'remarks': e.remarks or '',
                 'supplier_name': e.supplier.name if e.supplier else 'N/A',
                 'branch_name': e.branch.name if e.branch else 'N/A',
+                'payment_mode': e.payment_mode or 'CASH',
+                'payment_mode_display': e.get_payment_mode_display() if hasattr(e, 'get_payment_mode_display') else (e.payment_mode or 'Cash'),
             })
             
         return JsonResponse({'success': True, 'expenses': expense_list})
@@ -5390,6 +5392,8 @@ def api_list_purchase_expenses(request):
                 'remarks': e.remarks or '',
                 'supplier_name': e.supplier.name if e.supplier else 'N/A',
                 'branch_name': e.branch.name if e.branch else 'N/A',
+                'payment_mode': e.payment_mode or 'CASH',
+                'payment_mode_display': e.get_payment_mode_display() if hasattr(e, 'get_payment_mode_display') else (e.payment_mode or 'Cash'),
             })
             
         return JsonResponse({'success': True, 'purchase_expenses': expense_list})
@@ -5585,7 +5589,12 @@ def api_create_expense_entry(request):
 
         bank_account = None
         bank_account_id = data.get('bank_account_id')
-        payment_mode = (data.get('payment_mode') or 'CASH').upper()
+        raw_payment_mode = (data.get('payment_mode') or 'CASH').strip().upper()
+        if raw_payment_mode in ('DIGITAL', 'DIGITAL_PAYMENTS', 'UPI', 'GPAY'):
+            raw_payment_mode = 'DIGITAL_PAYMENT'
+        if raw_payment_mode not in ('CASH', 'DIGITAL_PAYMENT', 'CARD', 'BANK'):
+            raw_payment_mode = 'CASH'
+        payment_mode = raw_payment_mode
         if bank_account_id and payment_mode == 'BANK':
             from master.models import BankAccount
             bank_account = BankAccount.objects.filter(id=bank_account_id, company=company, is_deleted=False).first()

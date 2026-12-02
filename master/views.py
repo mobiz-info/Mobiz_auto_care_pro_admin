@@ -1307,7 +1307,7 @@ def expense_create(request):
         )
 
         payment_mode = request.POST.get('payment_mode', 'CASH').upper()
-        if payment_mode not in ['CASH', 'BANK']:
+        if payment_mode not in ['CASH', 'DIGITAL_PAYMENT', 'CARD', 'BANK']:
             payment_mode = 'CASH'
 
         bank_account_id = request.POST.get('bank_account') or None
@@ -1544,7 +1544,7 @@ def expense_edit(request, pk):
             old_bank.save()
 
         payment_mode = request.POST.get('payment_mode', 'CASH').upper()
-        if payment_mode not in ['CASH', 'BANK']:
+        if payment_mode not in ['CASH', 'DIGITAL_PAYMENT', 'CARD', 'BANK']:
             payment_mode = 'CASH'
 
         bank_account_id = request.POST.get('bank_account') or None

@@ -387,6 +387,12 @@ textarea.form-control:focus {
                     <option value="CASH" {% if not expense_entry or expense_entry.payment_mode == 'CASH' %}selected{% endif %}>
                         Cash
                     </option>
+                    <option value="DIGITAL_PAYMENT" {% if expense_entry and expense_entry.payment_mode == 'DIGITAL_PAYMENT' %}selected{% endif %}>
+                        Digital Payment (UPI / GPay)
+                    </option>
+                    <option value="CARD" {% if expense_entry and expense_entry.payment_mode == 'CARD' %}selected{% endif %}>
+                        Card
+                    </option>
                     <option value="BANK" {% if expense_entry and expense_entry.payment_mode == 'BANK' %}selected{% endif %}>
                         Bank Account
                     </option>

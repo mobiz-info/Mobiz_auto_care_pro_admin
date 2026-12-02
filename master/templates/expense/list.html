@@ -407,6 +407,14 @@
                         <span style="display:inline-flex; align-items:center; gap:3px; background:#eff6ff; color:#2563eb; font-size:0.72rem; font-weight:600; padding:1px 6px; border-radius:4px; margin-top:2px;" title="{{ obj.bank_account.bank_name }} - {{ obj.bank_account.account_number }}">
                             <i class="ph ph-bank"></i> {{ obj.bank_account.bank_name|default:"Bank"|truncatechars:14 }}
                         </span>
+                        {% elif obj.payment_mode == 'DIGITAL_PAYMENT' %}
+                        <span style="display:inline-flex; align-items:center; gap:3px; background:#f3e8ff; color:#7e22ce; font-size:0.72rem; font-weight:600; padding:1px 6px; border-radius:4px; margin-top:2px;">
+                            <i class="ph ph-qr-code"></i> Digital Payment
+                        </span>
+                        {% elif obj.payment_mode == 'CARD' %}
+                        <span style="display:inline-flex; align-items:center; gap:3px; background:#e0e7ff; color:#3730a3; font-size:0.72rem; font-weight:600; padding:1px 6px; border-radius:4px; margin-top:2px;">
+                            <i class="ph ph-credit-card"></i> Card
+                        </span>
                         {% else %}
                         <span style="display:inline-flex; align-items:center; gap:3px; background:#f1f5f9; color:#64748b; font-size:0.72rem; font-weight:600; padding:1px 6px; border-radius:4px; margin-top:2px;">
                             <i class="ph ph-money"></i> Cash
