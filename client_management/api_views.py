@@ -1905,7 +1905,9 @@ def api_create_invoice(request):
 
             # Decrement Stock Inventory Quantity
             if stock_obj and t_qty > 0:
-                stock_obj.quantity = max(Decimal('0'), Decimal(str(stock_obj.quantity or 0)) - t_qty)
+                allow_neg = bool(getattr(getattr(invoice.branch, 'invoice_customisation', None), 'allow_negative_stock', False))
+                new_qty = Decimal(str(stock_obj.quantity or 0)) - t_qty
+                stock_obj.quantity = new_qty if allow_neg else max(Decimal('0'), new_qty)
                 stock_obj.save(update_fields=['quantity'])
 
 
@@ -2227,7 +2229,9 @@ def api_update_invoice(request):
                 )
 
                 if stock_obj and t_qty > 0:
-                    stock_obj.quantity = max(Decimal('0'), Decimal(str(stock_obj.quantity or 0)) - t_qty)
+                    allow_neg = bool(getattr(getattr(invoice.branch, 'invoice_customisation', None), 'allow_negative_stock', False))
+                    new_qty = Decimal(str(stock_obj.quantity or 0)) - t_qty
+                    stock_obj.quantity = new_qty if allow_neg else max(Decimal('0'), new_qty)
                     stock_obj.save(update_fields=['quantity'])
 
             # Update scheduled ReminderPlan entries
@@ -2710,6 +2714,7 @@ def api_get_form_data(request):
         'vehicle_models': legacy_vehicle_models,
         'branches': branches_data,
         'stock_items': stock_items_data,
+        'allow_negative_stock': bool(getattr(getattr(branch, 'invoice_customisation', None), 'allow_negative_stock', False)),
         'whatsapp_templates': whatsapp_templates,
     })
 

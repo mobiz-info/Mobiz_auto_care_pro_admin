@@ -3616,6 +3616,10 @@ def invoice_create(request):
         'customers': customer_qs,
         'services': service_qs,
         'stock_items': stock_qs,
+        'branch_allow_negative_stock_json': json.dumps({
+            str(b.id): bool(getattr(getattr(b, 'invoice_customisation', None), 'allow_negative_stock', False))
+            for b in branches_qs
+        }),
         'extras': extras_qs,
         'schemes': scheme_qs,
         'oil_products': oil_products,
@@ -4902,6 +4906,7 @@ def invoice_customisation_manage(request, branch_id):
             'send_invoice_via_whatsapp': False,
             'oil_change_odometer_required': True,
             'oil_change_reminder_required': True,
+            'allow_negative_stock': False,
         }
     )
 
@@ -4924,6 +4929,7 @@ def invoice_customisation_manage(request, branch_id):
         customisation.send_invoice_via_whatsapp = (request.POST.get('send_invoice_via_whatsapp') == 'on')
         customisation.oil_change_odometer_required = (request.POST.get('oil_change_odometer_required') == 'on')
         customisation.oil_change_reminder_required = (request.POST.get('oil_change_reminder_required') == 'on')
+        customisation.allow_negative_stock = (request.POST.get('allow_negative_stock') == 'on')
         customisation.save()
 
         messages.success(request, f"Invoice customisation for {branch.name} saved successfully.")

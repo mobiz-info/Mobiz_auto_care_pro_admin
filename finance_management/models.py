@@ -244,6 +244,10 @@ class BranchInvoiceCustomisation(BaseModel):
         default=True,
         help_text="Require service reminders when oil change services are selected"
     )
+    allow_negative_stock = models.BooleanField(
+        default=False,
+        help_text="Allow 0 and negative stock items in Create Invoice and deduct stock below 0"
+    )
 
     def __str__(self):
         return f"Invoice Customisation - {self.branch.name}"

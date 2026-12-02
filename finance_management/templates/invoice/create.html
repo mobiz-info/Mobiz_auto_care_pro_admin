@@ -1340,6 +1340,13 @@
     {% endfor %}
     ];
 
+    const branchAllowNegativeStockMap = {{ branch_allow_negative_stock_json|default:'{}'|safe }};
+
+    function isNegativeStockAllowed() {
+        const bId = document.getElementById('branch_select')?.value || '';
+        return Boolean(branchAllowNegativeStockMap[bId]);
+    }
+
     const stockItems = [
         {% for s in stock_items %}
     { id: "{{ s.id }}", name: "{{ s.item_name|escapejs }}", rate: parseFloat("{{ s.rate|default:0 }}") || 0, stock: parseFloat("{{ s.quantity|default:0 }}") || 0 },
@@ -2406,7 +2413,9 @@
         const container = document.getElementById('trading_rows_container');
 
         let sOpts = '<option value="">-- Choose Spare Item --</option>';
+        const allowNeg = isNegativeStockAllowed();
         stockItems.forEach(s => {
+            if (!allowNeg && s.stock <= 0) return;
             sOpts += `<option value="${s.id}" data-rate="${s.rate}" data-stock="${s.stock}">${s.name} (Stock: ${s.stock}) - ${CURRENCY}${s.rate}</option>`;
         });
 
