@@ -2572,35 +2572,13 @@
     }
 
     function renderOilCategory(rowId, box) {
-        let opOpts = '<option value="">-- Select Oil Product --</option>';
-        oilProducts.forEach(p => {
-            opOpts += `<option value="${p.id}" data-price="${p.price}">${p.name} (${CURRENCY}${p.price}/L)</option>`;
-        });
-
-        let ofOpts = '<option value="">-- No Oil Filter --</option>';
-        oilFilters.forEach(f => {
-            ofOpts += `<option value="${f.id}" data-price="${f.price}">${f.name} (${CURRENCY}${f.price})</option>`;
-        });
-
         const currOdo = (currentVehicleData && currentVehicleData.current_odometer_km) ? currentVehicleData.current_odometer_km : '';
         const nextKm = currOdo ? (parseInt(currOdo) + 5000) : '';
         const reqSuffix = oilChangeOdometerRequired ? ' *' : ' (Optional)';
 
         box.innerHTML = `
-            <div class="category-box-title"><i class="ph ph-drop"></i> Oil Change Configuration</div>
-            <div class="form-grid" style="grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));">
-                <div class="form-group">
-                    <label>Oil Product</label>
-                    <select class="form-control oil-product-select" onchange="calculateOilPrice('${rowId}')">${opOpts}</select>
-                </div>
-                <div class="form-group">
-                    <label>Litres Used</label>
-                    <input type="number" step="0.1" class="form-control oil-litres" value="3.5" oninput="calculateOilPrice('${rowId}')">
-                </div>
-                <div class="form-group">
-                    <label>Oil Filter</label>
-                    <select class="form-control oil-filter-select" onchange="calculateOilPrice('${rowId}')">${ofOpts}</select>
-                </div>
+            <div class="category-box-title"><i class="ph ph-drop"></i> Oil Change Odometer Details</div>
+            <div class="form-grid" style="grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));">
                 <div class="form-group">
                     <label>Current Odometer (km)${reqSuffix}</label>
                     <input type="number" class="form-control oil-odometer" value="${currOdo}" placeholder="e.g. 45000" oninput="updateNextKm(this, '${rowId}_next_km', 5000)">
@@ -2612,21 +2590,6 @@
             </div>
         `;
         box.style.display = 'block';
-    }
-
-    function calculateOilPrice(rowId) {
-        const row = document.getElementById(rowId);
-        const pSel = row.querySelector('.oil-product-select');
-        const pPrice = parseFloat(pSel.options[pSel.selectedIndex]?.getAttribute('data-price')) || 0;
-        const litres = parseFloat(row.querySelector('.oil-litres')?.value) || 0;
-        const fSel = row.querySelector('.oil-filter-select');
-        const fPrice = parseFloat(fSel.options[fSel.selectedIndex]?.getAttribute('data-price')) || 0;
-
-        const totalOilCharge = (pPrice * litres) + fPrice;
-        if (totalOilCharge > 0) {
-            row.querySelector('.service-rate').value = totalOilCharge.toFixed(2);
-        }
-        calculateRowLineTotal(rowId);
     }
 
     function renderAlignmentCategory(rowId, box, isBalancingOnly = false) {
@@ -2733,31 +2696,12 @@
     }
 
     function renderTyreCategory(rowId, box) {
-        let bOpts = '<option value="">-- Select Tyre Brand --</option>';
-        tyreBrands.forEach(b => {
-            bOpts += `<option value="${b.id}">${b.brand}</option>`;
-        });
-
         const currOdo = (currentVehicleData && currentVehicleData.current_odometer_km) ? currentVehicleData.current_odometer_km : '';
         const nextKm = currOdo ? (parseInt(currOdo) + 40000) : '';
 
         box.innerHTML = `
-            <div class="category-box-title"><i class="ph ph-circle"></i> Tyre Replacement Configuration</div>
-            <div class="form-grid" style="grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));">
-                <div class="form-group">
-                    <label>Tyre Brand</label>
-                    <select class="form-control tyre-brand-select" onchange="filterTyresByBrand('${rowId}')">${bOpts}</select>
-                </div>
-                <div class="form-group">
-                    <label>Tyre Model</label>
-                    <select class="form-control tyre-select" onchange="onTyreSelected('${rowId}')">
-                        <option value="">-- Choose Tyre --</option>
-                    </select>
-                </div>
-                <div class="form-group">
-                    <label>Tyre Size</label>
-                    <input type="text" class="form-control tyre-size" placeholder="e.g. 195/65 R15">
-                </div>
+            <div class="category-box-title"><i class="ph ph-circle"></i> Tyre Service Odometer Details</div>
+            <div class="form-grid" style="grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));">
                 <div class="form-group">
                     <label>Current Odometer (km) *</label>
                     <input type="number" class="form-control tyre-odometer" value="${currOdo}" placeholder="e.g. 45000" oninput="updateNextKm(this, '${rowId}_tyre_next_km', 40000)">
@@ -2769,29 +2713,6 @@
             </div>
         `;
         box.style.display = 'block';
-    }
-
-    function filterTyresByBrand(rowId) {
-        const row = document.getElementById(rowId);
-        const brandId = row.querySelector('.tyre-brand-select').value;
-        const tSel = row.querySelector('.tyre-select');
-        tSel.innerHTML = '<option value="">-- Choose Tyre --</option>';
-
-        tyres.filter(t => !brandId || t.brand_id === brandId).forEach(t => {
-            tSel.innerHTML += `<option value="${t.id}" data-price="${t.price}" data-size="${t.size}">${t.name} (${CURRENCY}${t.price})</option>`;
-        });
-    }
-
-    function onTyreSelected(rowId) {
-        const row = document.getElementById(rowId);
-        const tSel = row.querySelector('.tyre-select');
-        const opt = tSel.options[tSel.selectedIndex];
-        const price = parseFloat(opt.getAttribute('data-price')) || 0;
-        const size = opt.getAttribute('data-size') || '';
-
-        if (size) row.querySelector('.tyre-size').value = size;
-        if (price > 0) row.querySelector('.service-rate').value = price.toFixed(2);
-        calculateRowLineTotal(rowId);
     }
 
     // ── Multi-Battery + Searchable Battery Modal ──
@@ -3648,9 +3569,9 @@
                 discount: discount
             };
 
-            const oilP = row.querySelector('.oil-product-select');
-            if (oilP) {
-                const odoVal = parseInt(row.querySelector('.oil-odometer')?.value) || 0;
+            const oilOdo = row.querySelector('.oil-odometer');
+            if (oilOdo || slug === 'oil_change' || sNameLower.includes('oil')) {
+                const odoVal = parseInt(oilOdo?.value) || 0;
                 const nextOilVal = parseInt(row.querySelector('.oil-next-km')?.value) || 0;
                 if (oilChangeOdometerRequired) {
                     if (odoVal <= 0) {
@@ -3669,18 +3590,15 @@
                 svcItem.service_detail = {
                     service_category: 'oil_change',
                     type: 'oil_change',
-                    oil_product_id: oilP.value || null,
-                    oil_litres_used: parseFloat(row.querySelector('.oil-litres')?.value) || 0,
-                    oil_filter_id: row.querySelector('.oil-filter-select')?.value || null,
                     odometer_at_service: odoVal || null,
                     odometer: odoVal || null,
                     next_oil_change_km: nextOilVal || null
                 };
             }
 
-            const tyreP = row.querySelector('.tyre-select');
-            if (tyreP || slug === 'tyre_change' || sNameLower.includes('tyre')) {
-                const odoVal = parseInt(row.querySelector('.tyre-odometer')?.value) || 0;
+            const tyreOdo = row.querySelector('.tyre-odometer');
+            if (tyreOdo || slug === 'tyre_change' || sNameLower.includes('tyre')) {
+                const odoVal = parseInt(tyreOdo?.value) || 0;
                 const nextTyreKm = parseInt(row.querySelector('.tyre-next-km')?.value) || 0;
                 if (odoVal <= 0) {
                     alert('Please enter Current Odometer (KM) for Tyre Service.');
@@ -3693,10 +3611,6 @@
                 svcItem.service_detail = {
                     service_category: 'tyre_change',
                     type: 'tyre_change',
-                    tyre_id: tyreP?.value || null,
-                    tyre_brand_id: row.querySelector('.tyre-brand-select')?.value || null,
-                    tyre_size: row.querySelector('.tyre-size')?.value || '',
-                    size: row.querySelector('.tyre-size')?.value || '',
                     odometer_at_service: odoVal,
                     odometer: odoVal,
                     next_tyre_change_km: nextTyreKm
@@ -4308,26 +4222,12 @@
 
                         const sd = sv.service_detail;
                         if (sd) {
-                            if (sd.oil_product_id && row.querySelector('.oil-product-select')) {
-                                row.querySelector('.oil-product-select').value = sd.oil_product_id;
-                            }
-                            if (sd.oil_litres_used && row.querySelector('.oil-litres')) {
-                                row.querySelector('.oil-litres').value = sd.oil_litres_used;
-                            }
-                            if (sd.oil_filter_id && row.querySelector('.oil-filter-select')) {
-                                row.querySelector('.oil-filter-select').value = sd.oil_filter_id;
-                            }
                             if (sd.odometer_at_service && row.querySelector('.oil-odometer')) {
                                 row.querySelector('.oil-odometer').value = sd.odometer_at_service;
                             }
                             if (sd.next_oil_change_km && row.querySelector('.oil-next-km')) {
                                 row.querySelector('.oil-next-km').value = sd.next_oil_change_km;
                             }
-                            if (sd.tyre_brand_id && row.querySelector('.tyre-brand-select')) {
-                                row.querySelector('.tyre-brand-select').value = sd.tyre_brand_id;
-                                filterTyresByBrand(row.id);
-                            }
-                            if (sd.tyre_size && row.querySelector('.tyre-size')) row.querySelector('.tyre-size').value = sd.tyre_size;
                             if (sd.odometer_at_service && row.querySelector('.tyre-odometer')) row.querySelector('.tyre-odometer').value = sd.odometer_at_service;
                             if (sd.next_tyre_change_km && row.querySelector('.tyre-next-km')) row.querySelector('.tyre-next-km').value = sd.next_tyre_change_km;
                             if (row.querySelector('.alignment-done-chk')) row.querySelector('.alignment-done-chk').checked = Boolean(sd.alignment_done);
