@@ -237,15 +237,18 @@ class DashboardView(LoginRequiredMixin, TemplateView):
 
             cash_receipts = Receipt.objects.filter(
                 is_deleted=False,
-                payment_mode='cash',
+                payment_mode__iexact='cash',
                 invoice__is_deleted=False,
             )
-            cash_expenses = ExpenseEntry.objects.filter(is_deleted=False).exclude(
+            cash_expenses = ExpenseEntry.objects.filter(
+                is_deleted=False,
+                payment_mode__iexact='CASH',
+            ).exclude(
                 expense__expense_head__name__iexact='Purchase'
             )
             cash_supplier_payments = SupplierPayment.objects.filter(
                 is_deleted=False,
-                payment_mode='CASH',
+                payment_mode__iexact='CASH',
             )
 
             branch = getattr(user, 'managed_branch', None) if role_name == 'BRANCH_ADMIN' else None

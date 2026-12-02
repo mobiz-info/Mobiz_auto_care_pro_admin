@@ -333,19 +333,20 @@ def api_dashboard_stats(request):
         invoice__in=all_invoices,
         invoice__is_deleted=False,
         is_deleted=False,
-        payment_mode='cash',
+        payment_mode__iexact='cash',
         created_at__date=today,
     )
     cash_expenses_qs = ExpenseEntry.objects.filter(
         expense_date=today,
         is_deleted=False,
+        payment_mode__iexact='CASH',
     ).exclude(
         expense__expense_head__name__iexact='Purchase'
     )
     cash_supplier_payments_qs = SupplierPayment.objects.filter(
         payment_date=today,
         is_deleted=False,
-        payment_mode='CASH',
+        payment_mode__iexact='CASH',
     )
     if role == 'BRANCH_ADMIN' and hasattr(user, 'managed_branch'):
         cash_receipts_qs = cash_receipts_qs.filter(invoice__branch=user.managed_branch)
