@@ -540,6 +540,26 @@
                                 <strong>Notes:</strong> {{ item.service_detail.alignment_notes }}
                             </div>
                             {% endif %}
+                            {% if customisation and customisation.show_odometer_next_km %}
+                                {% if item.service_detail.odometer_at_service or item.service_detail.next_oil_change_km or item.service_detail.next_tyre_change_km or item.service_detail.next_alignment_km %}
+                                <div style="font-size: 8pt; color: #334155; margin-top: 3px; padding-left: 8px; border-left: 2px solid #0284c7; line-height: 1.4;">
+                                    {% if item.service_detail.odometer_at_service %}
+                                        <strong>Odometer:</strong> {{ item.service_detail.odometer_at_service }} km
+                                    {% elif invoice.vehicle and invoice.vehicle.current_odometer_km %}
+                                        <strong>Odometer:</strong> {{ invoice.vehicle.current_odometer_km }} km
+                                    {% endif %}
+                                    {% if item.service_detail.next_oil_change_km %}
+                                        {% if item.service_detail.odometer_at_service or invoice.vehicle.current_odometer_km %} | {% endif %}<strong>Next Oil Change:</strong> {{ item.service_detail.next_oil_change_km }} km
+                                    {% endif %}
+                                    {% if item.service_detail.next_tyre_change_km %}
+                                        {% if item.service_detail.odometer_at_service or item.service_detail.next_oil_change_km or invoice.vehicle.current_odometer_km %} | {% endif %}<strong>Next Tyre Change:</strong> {{ item.service_detail.next_tyre_change_km }} km
+                                    {% endif %}
+                                    {% if item.service_detail.next_alignment_km %}
+                                        {% if item.service_detail.odometer_at_service or item.service_detail.next_oil_change_km or item.service_detail.next_tyre_change_km or invoice.vehicle.current_odometer_km %} | {% endif %}<strong>Next Alignment:</strong> {{ item.service_detail.next_alignment_km }} km
+                                    {% endif %}
+                                </div>
+                                {% endif %}
+                            {% endif %}
                         {% endif %}
                     </td>
                     <td class="align-center">{% if item.qty %}{{ item.qty|floatformat:"-2" }}{% else %}1{% endif %}</td>

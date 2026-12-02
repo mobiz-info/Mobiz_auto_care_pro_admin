@@ -248,6 +248,10 @@ class BranchInvoiceCustomisation(BaseModel):
         default=False,
         help_text="Allow 0 and negative stock items in Create Invoice and deduct stock below 0"
     )
+    show_odometer_next_km = models.BooleanField(
+        default=False,
+        help_text="Show Service Odometer and Next Service Due KM in Invoice PDF"
+    )
 
     def __str__(self):
         return f"Invoice Customisation - {self.branch.name}"

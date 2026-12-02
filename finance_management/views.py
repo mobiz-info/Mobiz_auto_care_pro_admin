@@ -5119,6 +5119,7 @@ def invoice_customisation_manage(request, branch_id):
             'oil_change_odometer_required': True,
             'oil_change_reminder_required': True,
             'allow_negative_stock': False,
+            'show_odometer_next_km': False,
         }
     )
 
@@ -5142,6 +5143,7 @@ def invoice_customisation_manage(request, branch_id):
         customisation.oil_change_odometer_required = (request.POST.get('oil_change_odometer_required') == 'on')
         customisation.oil_change_reminder_required = (request.POST.get('oil_change_reminder_required') == 'on')
         customisation.allow_negative_stock = (request.POST.get('allow_negative_stock') == 'on')
+        customisation.show_odometer_next_km = (request.POST.get('show_odometer_next_km') == 'on')
         customisation.save()
 
         messages.success(request, f"Invoice customisation for {branch.name} saved successfully.")
