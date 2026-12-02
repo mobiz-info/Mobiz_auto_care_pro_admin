@@ -741,11 +741,21 @@
                 <i class="ph ph-car"></i>
             </div>
             <div class="customer-text-meta">
-                <h3 id="active_vehicle_label">-</h3>
-                <div>
+                <div style="display:flex; align-items:center; gap:10px; flex-wrap:wrap;">
+                    <h3 id="active_vehicle_label" style="margin:0;">-</h3>
+                    <span id="edit_mode_badge" style="display:none; background:#fef3c7; color:#92400e; border:1px solid #fcd34d; padding:2px 10px; border-radius:12px; font-size:0.76rem; font-weight:700;">EDIT MODE</span>
+                </div>
+                <div style="flex-wrap:wrap;">
                     <span><i class="ph ph-user"></i> <strong id="active_customer_label">-</strong></span>
                     <span>•</span>
                     <span class="badge-subtle" id="active_model_badge">-</span>
+                    <span id="active_wheel_type_wrap" style="display:none; align-items:center; gap:6px;">
+                        <span>•</span>
+                        <button type="button" id="active_wheel_type_btn" onclick="openWheelTypeModal()"
+                            style="background:#eff6ff; color:#1d4ed8; border:1px solid #bfdbfe; padding:2px 10px; border-radius:12px; font-size:0.78rem; font-weight:700; cursor:pointer; display:inline-flex; align-items:center; gap:4px;">
+                            <i class="ph ph-tire"></i> <span id="active_wheel_type_label">Normal Wheel</span> <i class="ph ph-pencil-simple"></i>
+                        </button>
+                    </span>
                     <span>•</span>
                     <span><i class="ph ph-buildings"></i> <strong id="active_branch_label">-</strong></span>
                 </div>
@@ -758,7 +768,7 @@
                 onclick="openVehicleHistoryModal(document.getElementById('selected_vehicle_id').value, document.getElementById('active_vehicle_label').innerText)">
                 <i class="ph-bold ph-clock-counter-clockwise" style="font-size:1.15rem;"></i> <span>History</span>
             </button>
-            <button type="button" class="search-btn" style="background:#475569; margin-top:0;" onclick="goToStep(1)">
+            <button type="button" id="btn_change_customer_vehicle" class="search-btn" style="background:#475569; margin-top:0;" onclick="goToStep(1)">
                 <i class="ph ph-arrow-left"></i> Change Customer / Vehicle
             </button>
         </div>
@@ -766,6 +776,8 @@
 
     <form id="invoiceForm" onsubmit="submitInvoice(event)">
         {% csrf_token %}
+        <input type="hidden" id="edit_invoice_id" value="">
+        <input type="hidden" id="booking_id_hidden" value="{{ booking_id|default:'' }}">
         <input type="hidden" id="is_direct_sale" value="0">
         <input type="hidden" id="selected_customer_id" value="">
         <input type="hidden" id="selected_vehicle_id" value="">
@@ -786,11 +798,41 @@
                         </button>
                     </div>
 
+                    <!-- Wheel Type Alert Banner (Shown if wheel_type missing) -->
+                    <div id="wheel_type_warning_banner" style="display:none; background:#fffbeb; border:1px solid #fcd34d; border-radius:10px; padding:12px 14px; margin-bottom:14px; align-items:center; justify-content:space-between; gap:12px; flex-wrap:wrap;">
+                        <div style="display:flex; align-items:center; gap:10px; color:#92400e; font-size:0.88rem; font-weight:600;">
+                            <i class="ph-bold ph-warning" style="font-size:1.2rem; color:#d97706;"></i>
+                            <span>Wheel type (Alloy / Normal Wheel) is not set for this vehicle.</span>
+                        </div>
+                        <button type="button" class="search-btn" style="margin:0; padding:7px 14px; font-size:0.82rem;" onclick="openWheelTypeModal()">
+                            <i class="ph ph-pencil-simple"></i> Add / Select Wheel Type
+                        </button>
+                    </div>
+
                     <!-- Category Quick Filter / Select Bar -->
                     <div id="service_category_chips_container" class="category-pills-bar" style="display: none;"></div>
 
                     <div id="service_rows_container">
                         <!-- Dynamic service rows -->
+                    </div>
+                </div>
+
+                <!-- Assigned Staffs Card (Matching App _staffSelectionCard) -->
+                <div class="app-card" id="staff_app_card">
+                    <div class="app-card-header">
+                        <label style="display: flex; align-items: center; gap: 8px; cursor: pointer; margin: 0;">
+                            <input type="checkbox" id="add_staffs_checkbox" style="width: 18px; height: 18px;"
+                                onchange="toggleStaffsCard(this)">
+                            <span class="app-card-title" style="margin: 0;"><i class="ph ph-users-three"></i> Add Staffs</span>
+                        </label>
+                    </div>
+                    <div id="staff_selection_body" style="display: none;">
+                        <div style="display:flex; gap:10px; align-items:center; flex-wrap:wrap; margin-bottom:10px;">
+                            <input type="text" id="staff_search_input" class="form-control" style="flex:1; min-width:200px;"
+                                placeholder="Search staff by name or employee ID..." oninput="renderStaffOptions()">
+                        </div>
+                        <div id="staff_options_list" style="display:flex; flex-wrap:wrap; gap:8px; max-height:160px; overflow-y:auto; padding:8px; background:#f8fafc; border:1px solid #e2e8f0; border-radius:9px; margin-bottom:10px;"></div>
+                        <div id="selected_staffs_chips" style="display:flex; flex-wrap:wrap; gap:8px;"></div>
                     </div>
                 </div>
 
@@ -955,9 +997,12 @@
                     </div>
 
                     <div class="form-group" style="margin-bottom: 8px;">
-                        <label>Amount Collected ({{ currency_symbol }})</label>
-                        <input type="number" step="0.01" id="amount_collected_input" value="0" class="form-control"
-                            readonly>
+                        <div style="display:flex; justify-content:space-between; align-items:center;">
+                            <label style="margin:0;">Amount Collected ({{ currency_symbol }})</label>
+                            <small id="collected_hint" style="color:#64748b; font-size:0.75rem;">Editable for partial payment</small>
+                        </div>
+                        <input type="number" step="0.01" min="0" id="amount_collected_input" value="0" class="form-control"
+                            oninput="onAmountCollectedInput()">
                     </div>
                 </div>
 
@@ -1255,6 +1300,67 @@
     </div>
 </div>
 
+<!-- Modal: Select Vehicle Wheel Type -->
+<div id="wheelTypeModal" class="modal-overlay">
+    <div class="modal-dialog" style="max-width: 420px;">
+        <div class="modal-header">
+            <h4><i class="ph ph-tire" style="color:var(--primary-navy);"></i> Select Vehicle Wheel Type</h4>
+            <button type="button" class="modal-close" onclick="closeModal('wheelTypeModal')">&times;</button>
+        </div>
+        <div class="modal-body">
+            <p style="color:#64748b; font-size:0.88rem; margin-bottom:14px;">
+                Vehicle: <strong id="wheel_modal_vehicle_no">-</strong>
+            </p>
+            <div style="display:flex; flex-direction:column; gap:10px; margin-bottom:18px;">
+                <label style="display:flex; align-items:center; gap:10px; padding:12px; border:1.5px solid #cbd5e1; border-radius:10px; cursor:pointer; font-weight:600;">
+                    <input type="radio" name="modal_wheel_type" value="alloy_wheel" style="width:18px; height:18px;">
+                    <span>Alloy Wheel (Alignment Vehicle)</span>
+                </label>
+                <label style="display:flex; align-items:center; gap:10px; padding:12px; border:1.5px solid #cbd5e1; border-radius:10px; cursor:pointer; font-weight:600;">
+                    <input type="radio" name="modal_wheel_type" value="normal_wheel" checked style="width:18px; height:18px;">
+                    <span>Normal Wheel</span>
+                </label>
+            </div>
+            <button type="button" class="search-btn" style="width:100%; justify-content:center; padding:12px;" onclick="saveVehicleWheelType()">
+                <i class="ph ph-check-circle"></i> Save Wheel Type
+            </button>
+        </div>
+    </div>
+</div>
+
+<!-- Modal: Search Stock / Spare Item -->
+<div id="stockSearchModal" class="modal-overlay">
+    <div class="modal-dialog" style="max-width: 680px; max-height: 85vh; display:flex; flex-direction:column;">
+        <div class="modal-header">
+            <h4><i class="ph ph-package" style="color:#d97706;"></i> Select Stock / Spare Item</h4>
+            <button type="button" class="modal-close" onclick="closeModal('stockSearchModal')">&times;</button>
+        </div>
+        <div class="modal-body" style="display:flex; flex-direction:column; gap:12px; overflow:hidden; flex:1;">
+            <input type="text" id="stock_modal_search_input" class="form-control"
+                placeholder="Search by item name, product code, part no, alternate part no, barcode, brand, group..."
+                oninput="renderStockModalResults()">
+            <div id="stock_modal_count" style="font-size:0.82rem; color:#64748b; font-weight:600;"></div>
+            <div id="stock_modal_results" style="overflow-y:auto; max-height:52vh; display:flex; flex-direction:column; gap:8px;"></div>
+        </div>
+    </div>
+</div>
+
+<!-- Modal: Search Battery Master -->
+<div id="batterySearchModal" class="modal-overlay">
+    <div class="modal-dialog" style="max-width: 600px; max-height: 85vh; display:flex; flex-direction:column;">
+        <div class="modal-header">
+            <h4><i class="ph ph-battery-charging" style="color:var(--primary-navy);"></i> Select Battery from Master</h4>
+            <button type="button" class="modal-close" onclick="closeModal('batterySearchModal')">&times;</button>
+        </div>
+        <div class="modal-body" style="display:flex; flex-direction:column; gap:12px; overflow:hidden; flex:1;">
+            <input type="text" id="battery_modal_search_input" class="form-control"
+                placeholder="Search battery by make, ampere, segment..."
+                oninput="renderBatteryModalResults()">
+            <div id="battery_modal_results" style="overflow-y:auto; max-height:52vh; display:flex; flex-direction:column; gap:8px;"></div>
+        </div>
+    </div>
+</div>
+
 <!-- Invoice Success Modal with WhatsApp Share -->
 <div id="invoiceSuccessModal" class="modal-overlay"
     style="display: none; align-items: center; justify-content: center; z-index: 9999;">
@@ -1264,7 +1370,7 @@
             style="width: 68px; height: 68px; background: #d1fae5; color: #10b981; border-radius: 50%; display: flex; align-items: center; justify-content: center; font-size: 2.2rem; margin: 0 auto 16px;">
             <i class="ph-bold ph-check"></i>
         </div>
-        <h3 style="font-size: 1.45rem; color: #0f172a; margin: 0 0 6px; font-weight: 800;">Invoice Created Successfully!
+        <h3 id="success_modal_title" style="font-size: 1.45rem; color: #0f172a; margin: 0 0 6px; font-weight: 800;">Invoice Created Successfully!
         </h3>
         <p style="color: #64748b; font-size: 0.95rem; margin-bottom: 24px;">Invoice Number: <strong
                 style="color: var(--primary-navy);" id="success_inv_number"></strong></p>
@@ -1308,6 +1414,18 @@
     let currentVehicleData = null;
     let availableServices = [];
     let debounceTimer = null;
+    let oilChangeOdometerRequired = true;
+    let oilChangeReminderRequired = true;
+    let userEditedCollected = false;
+    let selectedStaffIds = new Set();
+    const rowSchemesMap = {};
+    const rowBatteriesMap = {};
+    let activeStockTargetRowId = null;
+    let activeBatteryTargetRowId = null;
+
+    const masterStaffs = {{ staff_list_json|default:'[]'|safe }};
+    const masterInsuranceCompanies = {{ insurance_companies_json|default:'[]'|safe }};
+    const editInvoiceData = {{ edit_invoice_json|default:'null'|safe }};
 
     // Master arrays from Django
     const oilProducts = [
@@ -1334,11 +1452,7 @@
     {% endfor %}
     ];
 
-    const batteries = [
-        {% for b in batteries %}
-    { id: "{{ b.id }}", name: "{{ b.make.name|escapejs }} {{ b.ampere.name|escapejs }} ({{ b.segment.name|escapejs }})", price: parseFloat("{{ b.price|default:0 }}") || 0, warranty: parseFloat("{{ b.warranty_years|default:1 }}") || 1 },
-    {% endfor %}
-    ];
+    const batteries = {{ batteries_json|default:'[]'|safe }};
 
     const branchAllowNegativeStockMap = {{ branch_allow_negative_stock_json|default:'{}'|safe }};
 
@@ -1347,11 +1461,7 @@
         return Boolean(branchAllowNegativeStockMap[bId]);
     }
 
-    const stockItems = [
-        {% for s in stock_items %}
-    { id: "{{ s.id }}", name: "{{ s.item_name|escapejs }}", rate: parseFloat("{{ s.rate|default:0 }}") || 0, stock: parseFloat("{{ s.quantity|default:0 }}") || 0 },
-    {% endfor %}
-    ];
+    const stockItems = {{ stock_items_json|default:'[]'|safe }};
 
     const extras = [
         {% for e in extras %}
@@ -1639,6 +1749,8 @@
         document.getElementById('selected_vehicle_id').value = vehicle.id;
         document.getElementById('selected_branch_id_hidden').value = branchId;
 
+        updateWheelTypeUI();
+        renderStaffOptions();
         goToStep(2);
         fetchInvoiceServices(currentCustomer.id, vehicle.id, branchId);
     }
@@ -1696,9 +1808,12 @@
             addTradingRow();
         }
 
+        currentVehicleData = null;
+        updateWheelTypeUI();
+        renderStaffOptions();
         goToStep(2);
         fetchInvoiceServices(customer.id || '', '', branchId, true);
-        calculateSummary();
+        calculateTotals();
     }
 
     function openQuickCounterSaleModal() {
@@ -1811,7 +1926,7 @@
         } else if (step === 2) {
             const isDirect = document.getElementById('is_direct_sale')?.value === '1';
             if (isDirect) {
-                if (!document.getElementById('selected_customer_id').value && !window.directSaleCustomerPhone) {
+                if (!document.getElementById('selected_customer_id').value && !window.directSaleCustomerPhone && !window.directSaleCustomerName) {
                     alert("Please provide customer details for counter sale.");
                     return;
                 }
@@ -1831,7 +1946,7 @@
     }
 
     // ── STEP 2: Service & Pricing Fetching ──
-    function fetchInvoiceServices(customerId, vehicleId, branchId, isDirectSale = false) {
+    function fetchInvoiceServices(customerId, vehicleId, branchId, isDirectSale = false, onLoaded = null) {
         const sContainer = document.getElementById('service_rows_container');
         const chipContainer = document.getElementById('service_category_chips_container');
         if (chipContainer) chipContainer.style.display = 'none';
@@ -1844,10 +1959,18 @@
                 sContainer.innerHTML = '';
                 if (data.success) {
                     availableServices = data.services || [];
+                    if (data.oil_change_odometer_required !== undefined) {
+                        oilChangeOdometerRequired = Boolean(data.oil_change_odometer_required);
+                    }
+                    if (data.oil_change_reminder_required !== undefined) {
+                        oilChangeReminderRequired = Boolean(data.oil_change_reminder_required);
+                    }
                     if (currentVehicleData) {
                         if (data.current_odometer_km) currentVehicleData.current_odometer_km = data.current_odometer_km;
                         if (data.emission_standard) currentVehicleData.emission_standard = data.emission_standard;
+                        if (data.wheel_type && !currentVehicleData.wheel_type) currentVehicleData.wheel_type = data.wheel_type;
                     }
+                    updateWheelTypeUI();
 
                     // Update tax inclusive preference if returned
                     if (data.is_tax_inclusive !== undefined) {
@@ -1897,7 +2020,11 @@
                     }
 
                     renderCategoryChips();
-                    addServiceRow();
+                    if (typeof onLoaded === 'function') {
+                        onLoaded(data);
+                    } else {
+                        addServiceRow();
+                    }
                 } else {
                     sContainer.innerHTML = `<div style="padding:16px; color:#ef4444;">${data.message || 'Failed to load services'}</div>`;
                 }
@@ -1918,7 +2045,8 @@
                 else if (slug === 'tyre_change') name = 'Tyre Change';
                 else if (slug === 'wheel_alignment') name = 'Wheel Alignment';
                 else if (slug === 'battery_change' || slug === 'battery') name = 'Battery Change';
-                else if (slug === 'detailing') name = 'Detailing / Coating';
+                else if (slug === 'detailing' || slug === 'car_detailing') name = 'Detailing / Coating';
+                else if (slug === 'auto_insurance' || slug === 'insurance') name = 'Auto Insurance';
                 else name = slug.replace(/_/g, ' ').replace(/\b\w/g, l => l.toUpperCase());
             }
             if (!catsMap.has(slug)) {
@@ -1926,6 +2054,298 @@
             }
         });
         return Array.from(catsMap.entries()).map(([slug, name]) => ({ slug, name }));
+    }
+
+    // ── Wheel Type Inline Prompt & Update ──
+    function updateWheelTypeUI() {
+        const wrap = document.getElementById('active_wheel_type_wrap');
+        const label = document.getElementById('active_wheel_type_label');
+        const banner = document.getElementById('wheel_type_warning_banner');
+        const isDirect = document.getElementById('is_direct_sale')?.value === '1';
+
+        if (isDirect || !currentVehicleData) {
+            if (wrap) wrap.style.display = 'none';
+            if (banner) banner.style.display = 'none';
+            return;
+        }
+        const wt = (currentVehicleData.wheel_type || '').toLowerCase();
+        if (wrap) wrap.style.display = 'inline-flex';
+        if (wt === 'alloy_wheel') {
+            if (label) label.innerText = 'Alloy Wheel';
+            if (banner) banner.style.display = 'none';
+        } else if (wt === 'normal_wheel') {
+            if (label) label.innerText = 'Normal Wheel';
+            if (banner) banner.style.display = 'none';
+        } else {
+            if (label) label.innerText = 'Set Wheel Type';
+            if (banner) banner.style.display = 'flex';
+        }
+    }
+
+    function openWheelTypeModal() {
+        if (!currentVehicleData) return;
+        document.getElementById('wheel_modal_vehicle_no').innerText = currentVehicleData.no || '-';
+        const currentWt = currentVehicleData.wheel_type || 'normal_wheel';
+        document.querySelectorAll('input[name="modal_wheel_type"]').forEach(r => {
+            r.checked = (r.value === currentWt);
+        });
+        document.getElementById('wheelTypeModal').style.display = 'flex';
+    }
+
+    function saveVehicleWheelType() {
+        if (!currentVehicleData || !currentCustomer) return;
+        const selected = document.querySelector('input[name="modal_wheel_type"]:checked')?.value || 'normal_wheel';
+        currentVehicleData.wheel_type = selected;
+        updateWheelTypeUI();
+        closeModal('wheelTypeModal');
+
+        const csrfToken = document.querySelector('[name=csrfmiddlewaretoken]')?.value || '';
+        fetch('/api/customer/edit/', {
+            method: 'POST',
+            headers: {
+                'Content-Type': 'application/json',
+                'X-CSRFToken': csrfToken
+            },
+            body: JSON.stringify({
+                customer_id: currentCustomer.id,
+                name: currentCustomer.name,
+                phone: currentCustomer.phone,
+                customer_type_id: currentCustomer.customer_type_id || '',
+                updated_vehicles: [{
+                    id: currentVehicleData.id,
+                    vehicle_number: currentVehicleData.no || '',
+                    wheel_type: selected
+                }]
+            })
+        }).then(() => {
+            const branchId = document.getElementById('selected_branch_id_hidden').value;
+            // Reload pricing if wheel alignment rate depends on wheel type
+            if (!editInvoiceData) {
+                fetchInvoiceServices(currentCustomer.id, currentVehicleData.id, branchId, false);
+            }
+        }).catch(() => {});
+    }
+
+    // ── Staff Assignment Helpers ──
+    function toggleStaffsCard(checkbox) {
+        const body = document.getElementById('staff_selection_body');
+        if (!body) return;
+        body.style.display = checkbox.checked ? 'block' : 'none';
+        if (checkbox.checked) {
+            renderStaffOptions();
+            renderSelectedStaffChips();
+        }
+    }
+
+    function renderStaffOptions() {
+        const listEl = document.getElementById('staff_options_list');
+        if (!listEl) return;
+        const branchId = document.getElementById('selected_branch_id_hidden')?.value || document.getElementById('branch_select')?.value || '';
+        const q = (document.getElementById('staff_search_input')?.value || '').trim().toLowerCase();
+
+        const filtered = masterStaffs.filter(st => {
+            if (branchId && st.branch_id && String(st.branch_id) !== String(branchId)) return false;
+            const hay = `${st.name} ${st.employee_id || ''}`.toLowerCase();
+            return !q || hay.includes(q);
+        });
+
+        if (filtered.length === 0) {
+            listEl.innerHTML = '<div style="color:#64748b; font-size:0.84rem; padding:4px;">No staffs found for this branch.</div>';
+            return;
+        }
+
+        listEl.innerHTML = filtered.map(st => {
+            const checked = selectedStaffIds.has(String(st.id));
+            return `
+                <button type="button" onclick="toggleStaffMember('${st.id}')"
+                    style="padding:6px 12px; border-radius:20px; border:1.5px solid ${checked ? '#000080' : '#cbd5e1'};
+                    background:${checked ? '#eef2ff' : '#fff'}; color:${checked ? '#000080' : '#334155'};
+                    font-size:0.82rem; font-weight:600; cursor:pointer; display:inline-flex; align-items:center; gap:6px;">
+                    <i class="ph ${checked ? 'ph-check-circle' : 'ph-plus-circle'}"></i>
+                    <span>${st.name}${st.employee_id ? ' (' + st.employee_id + ')' : ''}</span>
+                </button>
+            `;
+        }).join('');
+    }
+
+    function toggleStaffMember(staffId) {
+        const idStr = String(staffId);
+        if (selectedStaffIds.has(idStr)) {
+            selectedStaffIds.delete(idStr);
+        } else {
+            selectedStaffIds.add(idStr);
+        }
+        renderStaffOptions();
+        renderSelectedStaffChips();
+    }
+
+    function renderSelectedStaffChips() {
+        const container = document.getElementById('selected_staffs_chips');
+        if (!container) return;
+        if (selectedStaffIds.size === 0) {
+            container.innerHTML = '';
+            return;
+        }
+        const chips = [];
+        selectedStaffIds.forEach(idStr => {
+            const st = masterStaffs.find(s => String(s.id) === idStr);
+            if (!st) return;
+            chips.push(`
+                <span style="display:inline-flex; align-items:center; gap:6px; background:#000080; color:#fff; padding:5px 12px; border-radius:20px; font-size:0.82rem; font-weight:600;">
+                    <i class="ph ph-user-check"></i> ${st.name}
+                    <button type="button" onclick="toggleStaffMember('${st.id}')" style="background:none; border:none; color:#fecaca; cursor:pointer; font-size:0.95rem; padding:0; line-height:1;">&times;</button>
+                </span>
+            `);
+        });
+        container.innerHTML = chips.join('');
+    }
+
+    // ── Schemes & Voucher Helpers per Service Row ──
+    function loadSchemesForRow(rowId, serviceId) {
+        const custId = document.getElementById('selected_customer_id')?.value || '';
+        const vehId = document.getElementById('selected_vehicle_id')?.value || '';
+        const box = document.getElementById(`${rowId}_scheme_box`);
+        rowSchemesMap[rowId] = { schemes: [], selectedSchemeId: null, validatedVoucherId: null, voucherCode: '' };
+        if (!box) return;
+        if (!custId || !vehId || !serviceId) {
+            box.style.display = 'none';
+            box.innerHTML = '';
+            return;
+        }
+        box.style.display = 'block';
+        box.innerHTML = '<div style="font-size:0.82rem; color:#64748b;"><i class="ph ph-spinner-gap"></i> Checking available schemes...</div>';
+        fetch(`/api/schemes/available/?customer_id=${encodeURIComponent(custId)}&vehicle_id=${encodeURIComponent(vehId)}&service_id=${encodeURIComponent(serviceId)}`)
+            .then(r => r.json())
+            .then(data => {
+                if (!rowSchemesMap[rowId]) return;
+                rowSchemesMap[rowId].schemes = (data.success && Array.isArray(data.schemes)) ? data.schemes : [];
+                renderSchemesForRow(rowId);
+            })
+            .catch(() => {
+                if (box) { box.style.display = 'none'; box.innerHTML = ''; }
+            });
+    }
+
+    function renderSchemesForRow(rowId) {
+        const box = document.getElementById(`${rowId}_scheme_box`);
+        const state = rowSchemesMap[rowId];
+        if (!box || !state) return;
+        if (!state.schemes.length) {
+            box.style.display = 'none';
+            box.innerHTML = '';
+            return;
+        }
+        box.style.display = 'block';
+        let html = `<div style="font-size:0.78rem; font-weight:700; color:#475569; margin-bottom:6px; text-transform:uppercase;"><i class="ph ph-gift"></i> Available Schemes & Vouchers</div><div style="display:flex; flex-wrap:wrap; gap:8px;">`;
+        state.schemes.forEach(sc => {
+            const isSel = String(state.selectedSchemeId) === String(sc.id);
+            const prog = (sc.visits_completed !== undefined && sc.visits_required) ? ` (${sc.visits_completed}/${sc.visits_required})` : '';
+            const badge = sc.is_free ? 'FREE' : (sc.scheme_type === 'Voucher' ? 'VOUCHER' : (sc.discount_label || sc.scheme_type || 'SCHEME'));
+            html += `
+                <button type="button" onclick="selectSchemeForRow('${rowId}', '${sc.id}')"
+                    style="padding:7px 12px; border-radius:9px; border:1.5px solid ${isSel ? '#000080' : '#cbd5e1'};
+                    background:${isSel ? '#eef2ff' : '#fff'}; color:#1e293b; cursor:pointer; font-size:0.82rem; font-weight:600; display:inline-flex; align-items:center; gap:6px;">
+                    <span>${sc.name}${prog}</span>
+                    <span style="background:${isSel ? '#000080' : '#e2e8f0'}; color:${isSel ? '#fff' : '#475569'}; padding:2px 6px; border-radius:6px; font-size:0.7rem;">${badge}</span>
+                </button>
+            `;
+        });
+        html += `</div>`;
+
+        const selScheme = state.schemes.find(s => String(s.id) === String(state.selectedSchemeId));
+        if (selScheme && selScheme.scheme_type === 'Voucher') {
+            html += `
+                <div style="margin-top:10px; display:flex; gap:8px; align-items:center; flex-wrap:wrap;">
+                    <input type="text" id="${rowId}_voucher_input" class="form-control" style="max-width:220px;"
+                        placeholder="Enter Voucher Number" value="${state.voucherCode || ''}"
+                        oninput="rowSchemesMap['${rowId}'].voucherCode = this.value; rowSchemesMap['${rowId}'].validatedVoucherId = null;">
+                    <button type="button" class="search-btn" style="margin:0; padding:8px 14px; font-size:0.82rem;" onclick="validateVoucherForRow('${rowId}')">
+                        <i class="ph ph-check"></i> Validate Voucher
+                    </button>
+                    <span id="${rowId}_voucher_status" style="font-size:0.82rem; font-weight:600; color:${state.validatedVoucherId ? '#16a34a' : '#64748b'};">
+                        ${state.validatedVoucherId ? '✓ Voucher Validated' : ''}
+                    </span>
+                </div>
+            `;
+        }
+        box.innerHTML = html;
+    }
+
+    function selectSchemeForRow(rowId, schemeId) {
+        const state = rowSchemesMap[rowId];
+        const row = document.getElementById(rowId);
+        if (!state || !row) return;
+
+        const discInput = row.querySelector('.service-discount');
+        if (String(state.selectedSchemeId) === String(schemeId)) {
+            state.selectedSchemeId = null;
+            state.validatedVoucherId = null;
+            state.voucherCode = '';
+            if (discInput) {
+                discInput.readOnly = false;
+                discInput.value = '0.00';
+            }
+        } else {
+            state.selectedSchemeId = schemeId;
+            state.validatedVoucherId = null;
+            const sc = state.schemes.find(s => String(s.id) === String(schemeId));
+            const rate = parseFloat(row.querySelector('.service-rate')?.value) || 0;
+            const qty = parseFloat(row.querySelector('.service-qty')?.value) || 1;
+            const sub = rate * qty;
+            if (discInput && sc) {
+                let sDisc = 0;
+                if (sc.is_free) {
+                    sDisc = sub;
+                } else if (sc.discount_percent && parseFloat(sc.discount_percent) > 0) {
+                    sDisc = sub * (parseFloat(sc.discount_percent) / 100);
+                } else if (sc.discount_amount && parseFloat(sc.discount_amount) > 0) {
+                    sDisc = Math.min(sub, parseFloat(sc.discount_amount));
+                }
+                discInput.value = sDisc.toFixed(2);
+                discInput.readOnly = true;
+            }
+        }
+        renderSchemesForRow(rowId);
+        calculateRowLineTotal(rowId);
+    }
+
+    function validateVoucherForRow(rowId) {
+        const state = rowSchemesMap[rowId];
+        const row = document.getElementById(rowId);
+        if (!state || !row || !state.selectedSchemeId) return;
+        const code = (document.getElementById(`${rowId}_voucher_input`)?.value || '').trim();
+        const statusEl = document.getElementById(`${rowId}_voucher_status`);
+        if (!code) {
+            if (statusEl) { statusEl.style.color = '#dc2626'; statusEl.innerText = 'Enter voucher number.'; }
+            return;
+        }
+        const csrfToken = document.querySelector('[name=csrfmiddlewaretoken]')?.value || '';
+        if (statusEl) { statusEl.style.color = '#64748b'; statusEl.innerText = 'Validating...'; }
+        fetch('/api/schemes/validate-voucher/', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json', 'X-CSRFToken': csrfToken },
+            body: JSON.stringify({ scheme_id: state.selectedSchemeId, voucher_number: code })
+        })
+            .then(r => r.json())
+            .then(data => {
+                if (data.success && data.voucher_id) {
+                    state.validatedVoucherId = data.voucher_id;
+                    state.voucherCode = code;
+                    const discInput = row.querySelector('.service-discount');
+                    if (discInput && data.discount_amount !== undefined) {
+                        discInput.value = parseFloat(data.discount_amount || 0).toFixed(2);
+                        discInput.readOnly = true;
+                        calculateRowLineTotal(rowId);
+                    }
+                    if (statusEl) { statusEl.style.color = '#16a34a'; statusEl.innerText = '✓ Voucher Validated'; }
+                } else {
+                    state.validatedVoucherId = null;
+                    if (statusEl) { statusEl.style.color = '#dc2626'; statusEl.innerText = data.message || 'Invalid voucher'; }
+                }
+            })
+            .catch(() => {
+                if (statusEl) { statusEl.style.color = '#dc2626'; statusEl.innerText = 'Error validating voucher'; }
+            });
     }
 
     function renderCategoryChips() {
@@ -2005,6 +2425,9 @@
                     <input type="number" step="0.01" class="form-control service-discount" value="0.00" oninput="calculateRowLineTotal('${rowId}')">
                 </div>
             </div>
+
+            <!-- Available Schemes & Vouchers Box -->
+            <div id="${rowId}_scheme_box" style="display:none; margin-top:12px; padding:12px; background:#f8fafc; border:1px solid #e2e8f0; border-radius:10px;"></div>
 
             <!-- Dynamic Category Details Box -->
             <div class="category-box" id="${rowId}_category_box" style="display:none;"></div>
@@ -2101,6 +2524,9 @@
                 catBox.innerHTML = '';
                 catBox.style.display = 'none';
             }
+            const schemeBox = document.getElementById(`${rowId}_scheme_box`);
+            if (schemeBox) { schemeBox.innerHTML = ''; schemeBox.style.display = 'none'; }
+            delete rowSchemesMap[rowId];
             calculateRowLineTotal(rowId);
             return;
         }
@@ -2110,6 +2536,10 @@
         const sName = sel.options[sel.selectedIndex].text.toLowerCase();
 
         row.querySelector('.service-rate').value = rate.toFixed(2);
+        const discInput = row.querySelector('.service-discount');
+        if (discInput) { discInput.readOnly = false; }
+
+        loadSchemesForRow(rowId, sel.value);
 
         const catBox = document.getElementById(`${rowId}_category_box`);
         if (catBox) {
@@ -2118,24 +2548,23 @@
 
             if (slug === 'oil_change' || sName.includes('oil')) {
                 renderOilCategory(rowId, catBox);
-                autoCheckReminderIfLocked();
+                if (oilChangeReminderRequired) autoCheckReminderIfLocked();
             } else if (slug === 'tyre_change' || sName.includes('tyre')) {
                 renderTyreCategory(rowId, catBox);
-            } else if (slug === 'wheel_alignment' || sName.includes('alignment') || sName.includes('wheel')) {
-                // Only wheel alignment needs odometer section, wheel balancing does NOT
+            } else if (slug === 'wheel_alignment' || slug === 'wheel_balancing' || sName.includes('alignment') || sName.includes('balancing') || sName.includes('wheel')) {
                 const isBalancingOnly = sName.includes('balancing') && !sName.includes('alignment');
-                if (!isBalancingOnly && (slug === 'wheel_alignment' || sName.includes('alignment'))) {
-                    renderAlignmentCategory(rowId, catBox);
-                    autoCheckReminderIfLocked();
-                }
+                renderAlignmentCategory(rowId, catBox, isBalancingOnly);
+                if (!isBalancingOnly) autoCheckReminderIfLocked();
             } else if (slug === 'smoke_test' || slug === 'pollution_test' || sName.includes('smoke') || sName.includes('pollution')) {
                 renderSmokeTestCategory(rowId, catBox);
                 autoCheckReminderIfLocked();
-            } else if (slug === 'battery_change' || slug === 'battery' || sName.includes('battery')) {
+            } else if (slug === 'battery_change' || slug === 'battery_service' || slug === 'battery' || sName.includes('battery')) {
                 renderBatteryCategory(rowId, catBox);
-            } else if (slug === 'detailing' || sName.includes('detailing') || sName.includes('ceramic') || sName.includes('coating')) {
+            } else if (slug === 'detailing' || slug === 'car_detailing' || sName.includes('detailing') || sName.includes('ceramic') || sName.includes('coating')) {
                 renderDetailingCategory(rowId, catBox);
                 autoCheckReminderIfLocked();
+            } else if (slug.includes('insurance') || sName.includes('insurance')) {
+                renderInsuranceCategory(rowId, catBox);
             }
         }
 
@@ -2155,6 +2584,7 @@
 
         const currOdo = (currentVehicleData && currentVehicleData.current_odometer_km) ? currentVehicleData.current_odometer_km : '';
         const nextKm = currOdo ? (parseInt(currOdo) + 5000) : '';
+        const reqSuffix = oilChangeOdometerRequired ? ' *' : ' (Optional)';
 
         box.innerHTML = `
             <div class="category-box-title"><i class="ph ph-drop"></i> Oil Change Configuration</div>
@@ -2172,11 +2602,11 @@
                     <select class="form-control oil-filter-select" onchange="calculateOilPrice('${rowId}')">${ofOpts}</select>
                 </div>
                 <div class="form-group">
-                    <label>Current Odometer (km) *</label>
+                    <label>Current Odometer (km)${reqSuffix}</label>
                     <input type="number" class="form-control oil-odometer" value="${currOdo}" placeholder="e.g. 45000" oninput="updateNextKm(this, '${rowId}_next_km', 5000)">
                 </div>
                 <div class="form-group">
-                    <label>Next Oil Change (km) *</label>
+                    <label>Next Oil Change (km)${reqSuffix}</label>
                     <input type="number" id="${rowId}_next_km" class="form-control oil-next-km" value="${nextKm}" placeholder="e.g. 50000">
                 </div>
             </div>
@@ -2199,12 +2629,23 @@
         calculateRowLineTotal(rowId);
     }
 
-    function renderAlignmentCategory(rowId, box) {
+    function renderAlignmentCategory(rowId, box, isBalancingOnly = false) {
         const currOdo = (currentVehicleData && currentVehicleData.current_odometer_km) ? currentVehicleData.current_odometer_km : '';
         const nextKm = currOdo ? (parseInt(currOdo) + 5000) : '';
 
         box.innerHTML = `
-            <div class="category-box-title" style="color:var(--primary-navy);"><i class="ph ph-arrows-clockwise"></i> Wheel Alignment Details</div>
+            <div class="category-box-title" style="color:var(--primary-navy);"><i class="ph ph-arrows-clockwise"></i> Wheel Alignment & Balancing Details</div>
+            <div style="display:flex; gap:18px; flex-wrap:wrap; margin-bottom:12px;">
+                <label style="display:flex; align-items:center; gap:6px; font-weight:600; font-size:0.86rem; cursor:pointer;">
+                    <input type="checkbox" class="alignment-done-chk" ${isBalancingOnly ? '' : 'checked'} style="width:16px; height:16px;">
+                    <span>Wheel Alignment Done</span>
+                </label>
+                <label style="display:flex; align-items:center; gap:6px; font-weight:600; font-size:0.86rem; cursor:pointer;">
+                    <input type="checkbox" class="balancing-done-chk" ${isBalancingOnly ? 'checked' : ''} style="width:16px; height:16px;">
+                    <span>Wheel Balancing Done</span>
+                </label>
+            </div>
+            ${isBalancingOnly ? '' : `
             <div class="form-grid" style="grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));">
                 <div class="form-group">
                     <label>Current Odometer (km) *</label>
@@ -2218,7 +2659,7 @@
                     <label>Alignment Notes (Optional)</label>
                     <input type="text" class="form-control alignment-notes" placeholder="Notes e.g. front camber adjusted">
                 </div>
-            </div>
+            </div>`}
         `;
         box.style.display = 'block';
     }
@@ -2258,6 +2699,7 @@
                     <input type="text" id="${rowId}_smoke_next_date" class="form-control" readonly style="background:#f8fafc; font-weight:700; color:#7e22ce;">
                 </div>
             </div>
+            <div id="${rowId}_smoke_reminders_preview" style="margin-top:10px; background:#faf5ff; border:1px solid #e9d5ff; border-radius:8px; padding:10px 12px; font-size:0.82rem; color:#6b21a8;"></div>
         `;
         box.style.display = 'block';
         updateSmokeTestPreview(rowId);
@@ -2273,11 +2715,21 @@
         else if (months === 6) days = 180;
         else if (months === 36) days = 1095;
         else days = 365;
-        const d = new Date();
-        d.setDate(d.getDate() + days);
-        const dateStr = d.toLocaleDateString('en-GB', { day: '2-digit', month: 'short', year: 'numeric' });
+        const baseStr = document.getElementById('invoice_date_input')?.value;
+        const baseDate = baseStr ? new Date(baseStr + 'T00:00:00') : new Date();
+        const nextDate = new Date(baseDate);
+        nextDate.setDate(nextDate.getDate() + days);
+        const rem1 = new Date(nextDate);
+        rem1.setDate(rem1.getDate() - 15);
+        const rem2 = new Date(nextDate);
+        rem2.setDate(rem2.getDate() - 3);
+        const fmt = (dt) => dt.toLocaleDateString('en-GB', { day: '2-digit', month: 'short', year: 'numeric' });
         const target = document.getElementById(`${rowId}_smoke_next_date`);
-        if (target) target.value = dateStr;
+        if (target) target.value = fmt(nextDate);
+        const prev = document.getElementById(`${rowId}_smoke_reminders_preview`);
+        if (prev) {
+            prev.innerHTML = `<strong><i class="ph ph-bell-ringing"></i> Auto Smoke Test Reminders:</strong> 1st Reminder: <strong>${fmt(rem1)}</strong> (15 days before) &nbsp;•&nbsp; 2nd Reminder: <strong>${fmt(rem2)}</strong> (3 days before)`;
+        }
     }
 
     function renderTyreCategory(rowId, box) {
@@ -2307,11 +2759,11 @@
                     <input type="text" class="form-control tyre-size" placeholder="e.g. 195/65 R15">
                 </div>
                 <div class="form-group">
-                    <label>Odometer (km)</label>
+                    <label>Current Odometer (km) *</label>
                     <input type="number" class="form-control tyre-odometer" value="${currOdo}" placeholder="e.g. 45000" oninput="updateNextKm(this, '${rowId}_tyre_next_km', 40000)">
                 </div>
                 <div class="form-group">
-                    <label>Next Replacement (km)</label>
+                    <label>Next Tyre Change (km) *</label>
                     <input type="number" id="${rowId}_tyre_next_km" class="form-control tyre-next-km" value="${nextKm}" placeholder="e.g. 85000">
                 </div>
             </div>
@@ -2342,38 +2794,186 @@
         calculateRowLineTotal(rowId);
     }
 
+    // ── Multi-Battery + Searchable Battery Modal ──
     function renderBatteryCategory(rowId, box) {
-        let bOpts = '<option value="">-- Select Battery --</option>';
-        batteries.forEach(b => {
-            bOpts += `<option value="${b.id}" data-price="${b.price}" data-warranty="${b.warranty}">${b.name} (${CURRENCY}${b.price})</option>`;
-        });
-
+        if (!rowBatteriesMap[rowId]) rowBatteriesMap[rowId] = [];
         box.innerHTML = `
-            <div class="category-box-title"><i class="ph ph-lightning"></i> Battery Replacement Configuration</div>
-            <div class="form-grid" style="grid-template-columns: 2fr 1fr;">
-                <div class="form-group">
-                    <label>Battery Specification</label>
-                    <select class="form-control battery-select" onchange="onBatterySelected('${rowId}')">${bOpts}</select>
-                </div>
-                <div class="form-group">
-                    <label>Warranty (Years)</label>
-                    <input type="number" step="0.5" class="form-control battery-warranty" value="1.0">
-                </div>
+            <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:10px; flex-wrap:wrap; gap:8px;">
+                <div class="category-box-title" style="margin:0;"><i class="ph ph-lightning"></i> Battery Details (Multi-Battery & Master Search)</div>
+                <button type="button" class="search-btn" style="margin:0; padding:6px 14px; font-size:0.82rem;" onclick="openBatterySearchModal('${rowId}')">
+                    <i class="ph ph-magnifying-glass-plus"></i> Select Battery from Master
+                </button>
             </div>
+            <div id="${rowId}_battery_items_container" style="display:flex; flex-direction:column; gap:10px;"></div>
         `;
         box.style.display = 'block';
+        renderRowBatteries(rowId);
     }
 
-    function onBatterySelected(rowId) {
-        const row = document.getElementById(rowId);
-        const bSel = row.querySelector('.battery-select');
-        const opt = bSel.options[bSel.selectedIndex];
-        const price = parseFloat(opt.getAttribute('data-price')) || 0;
-        const warranty = parseFloat(opt.getAttribute('data-warranty')) || 1.0;
+    function renderRowBatteries(rowId) {
+        const cont = document.getElementById(`${rowId}_battery_items_container`);
+        if (!cont) return;
+        const items = rowBatteriesMap[rowId] || [];
+        if (!items.length) {
+            cont.innerHTML = '<div style="font-size:0.84rem; color:#64748b; padding:6px 2px;">Click "Select Battery from Master" to add one or more batteries.</div>';
+            return;
+        }
+        cont.innerHTML = items.map((item, idx) => {
+            const lineTotal = ((parseFloat(item.price) || 0) * (parseFloat(item.qty) || 1)).toFixed(2);
+            return `
+                <div style="background:#fff; border:1px solid #cbd5e1; border-radius:9px; padding:10px 12px;">
+                    <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:8px;">
+                        <strong style="font-size:0.9rem; color:#0f172a;">${item.name}</strong>
+                        <button type="button" onclick="removeBatteryItem('${rowId}', ${idx})" style="background:#fee2e2; color:#b91c1c; border:none; border-radius:6px; padding:4px 8px; cursor:pointer; font-size:0.82rem;">
+                            <i class="ph ph-trash"></i>
+                        </button>
+                    </div>
+                    <div class="form-grid" style="grid-template-columns: repeat(auto-fit, minmax(120px, 1fr));">
+                        <div class="form-group">
+                            <label>Qty *</label>
+                            <input type="number" min="1" step="1" class="form-control" value="${item.qty}" oninput="updateBatteryItemField('${rowId}', ${idx}, 'qty', this.value)">
+                        </div>
+                        <div class="form-group">
+                            <label>Warranty (Yrs)</label>
+                            <input type="number" step="0.5" min="0" class="form-control" value="${item.warranty}" oninput="updateBatteryItemField('${rowId}', ${idx}, 'warranty', this.value)">
+                        </div>
+                        <div class="form-group">
+                            <label>Price (${CURRENCY}) *</label>
+                            <input type="number" step="0.01" min="0" class="form-control" value="${item.price}" oninput="updateBatteryItemField('${rowId}', ${idx}, 'price', this.value)">
+                        </div>
+                        <div class="form-group">
+                            <label>Line Total</label>
+                            <input type="text" class="form-control" readonly value="${CURRENCY}${lineTotal}" style="background:#f8fafc; font-weight:700; color:#059669;">
+                        </div>
+                    </div>
+                </div>
+            `;
+        }).join('');
+    }
 
-        row.querySelector('.battery-warranty').value = warranty;
-        if (price > 0) row.querySelector('.service-rate').value = price.toFixed(2);
+    function openBatterySearchModal(rowId) {
+        activeBatteryTargetRowId = rowId;
+        const inp = document.getElementById('battery_modal_search_input');
+        if (inp) inp.value = '';
+        renderBatteryModalResults();
+        document.getElementById('batterySearchModal').style.display = 'flex';
+        setTimeout(() => inp?.focus(), 60);
+    }
+
+    function renderBatteryModalResults() {
+        const listEl = document.getElementById('battery_modal_results');
+        if (!listEl) return;
+        const q = (document.getElementById('battery_modal_search_input')?.value || '').trim().toLowerCase();
+        const matches = batteries.filter(b => {
+            const hay = `${b.name} ${b.make_name || ''} ${b.ampere_name || ''} ${b.segment_name || ''}`.toLowerCase();
+            return !q || hay.includes(q);
+        });
+        if (!matches.length) {
+            listEl.innerHTML = '<div style="padding:20px; text-align:center; color:#64748b;">No batteries found.</div>';
+            return;
+        }
+        listEl.innerHTML = matches.map(b => {
+            const stkColor = (b.stock_qty || 0) > 0 ? '#0369a1' : '#b91c1c';
+            const stkBg = (b.stock_qty || 0) > 0 ? '#e0f2fe' : '#fee2e2';
+            return `
+                <button type="button" onclick="addBatteryToRow('${b.id}')"
+                    style="text-align:left; background:#fff; border:1.5px solid #e2e8f0; border-radius:10px; padding:12px 14px; cursor:pointer; display:flex; justify-content:space-between; align-items:center; gap:12px;">
+                    <div>
+                        <div style="font-weight:700; color:#0f172a; font-size:0.92rem;">${b.name}</div>
+                        <div style="font-size:0.8rem; color:#64748b; margin-top:2px;">Warranty: ${b.warranty} Yrs &nbsp;•&nbsp;
+                            <span style="background:${stkBg}; color:${stkColor}; padding:1px 7px; border-radius:6px; font-weight:700;">Stock: ${b.stock_qty ?? 0}</span>
+                        </div>
+                    </div>
+                    <strong style="color:#000080; font-size:0.95rem;">${CURRENCY}${(b.price || 0).toFixed(2)}</strong>
+                </button>
+            `;
+        }).join('');
+    }
+
+    function addBatteryToRow(batteryId) {
+        if (!activeBatteryTargetRowId) return;
+        const b = batteries.find(x => String(x.id) === String(batteryId));
+        if (!b) return;
+        if (!rowBatteriesMap[activeBatteryTargetRowId]) rowBatteriesMap[activeBatteryTargetRowId] = [];
+        rowBatteriesMap[activeBatteryTargetRowId].push({
+            id: b.id,
+            name: b.name,
+            qty: 1,
+            warranty: b.warranty || 1.0,
+            price: b.price || 0
+        });
+        closeModal('batterySearchModal');
+        renderRowBatteries(activeBatteryTargetRowId);
+        syncBatteryRowRate(activeBatteryTargetRowId);
+    }
+
+    function updateBatteryItemField(rowId, idx, field, val) {
+        const items = rowBatteriesMap[rowId];
+        if (!items || !items[idx]) return;
+        items[idx][field] = parseFloat(val) || 0;
+        renderRowBatteries(rowId);
+        syncBatteryRowRate(rowId);
+    }
+
+    function removeBatteryItem(rowId, idx) {
+        const items = rowBatteriesMap[rowId];
+        if (!items) return;
+        items.splice(idx, 1);
+        renderRowBatteries(rowId);
+        syncBatteryRowRate(rowId);
+    }
+
+    function syncBatteryRowRate(rowId) {
+        const row = document.getElementById(rowId);
+        if (!row) return;
+        const items = rowBatteriesMap[rowId] || [];
+        const sum = items.reduce((acc, it) => acc + ((parseFloat(it.price) || 0) * (parseFloat(it.qty) || 1)), 0);
+        row.querySelector('.service-rate').value = sum.toFixed(2);
         calculateRowLineTotal(rowId);
+    }
+
+    // ── Auto Insurance Category ──
+    function renderInsuranceCategory(rowId, box) {
+        let compOpts = '<option value="">-- Select Insurance Company --</option>';
+        masterInsuranceCompanies.forEach(c => {
+            compOpts += `<option value="${c.id}">${c.name}</option>`;
+        });
+
+        const invDateStr = document.getElementById('invoice_date_input')?.value;
+        const baseD = invDateStr ? new Date(invDateStr + 'T00:00:00') : new Date();
+        const expiryD = new Date(baseD);
+        expiryD.setDate(expiryD.getDate() + 365);
+        const expIso = `${expiryD.getFullYear()}-${String(expiryD.getMonth() + 1).padStart(2, '0')}-${String(expiryD.getDate()).padStart(2, '0')}`;
+
+        box.innerHTML = `
+            <div class="category-box-title" style="color:#0369a1;"><i class="ph ph-shield-check"></i> Auto Insurance Details</div>
+            <div class="form-grid" style="grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));">
+                <div class="form-group">
+                    <label>Insurance Company</label>
+                    <select class="form-control insurance-company-select">${compOpts}</select>
+                </div>
+                <div class="form-group">
+                    <label>Insurance Expiry Date *</label>
+                    <input type="date" class="form-control insurance-expiry-input" value="${expIso}" onchange="updateInsuranceReminderPreview('${rowId}')">
+                </div>
+            </div>
+            <div id="${rowId}_insurance_reminder_preview" style="margin-top:10px; background:#eff6ff; border:1px solid #bfdbfe; border-radius:8px; padding:10px 12px; font-size:0.82rem; color:#1e40af;"></div>
+        `;
+        box.style.display = 'block';
+        updateInsuranceReminderPreview(rowId);
+    }
+
+    function updateInsuranceReminderPreview(rowId) {
+        const row = document.getElementById(rowId);
+        if (!row) return;
+        const expVal = row.querySelector('.insurance-expiry-input')?.value;
+        const prev = document.getElementById(`${rowId}_insurance_reminder_preview`);
+        if (!expVal || !prev) return;
+        const expD = new Date(expVal + 'T00:00:00');
+        const rem1 = new Date(expD); rem1.setDate(rem1.getDate() - 20);
+        const rem2 = new Date(expD); rem2.setDate(rem2.getDate() - 1);
+        const fmt = (dt) => dt.toLocaleDateString('en-GB', { day: '2-digit', month: 'short', year: 'numeric' });
+        prev.innerHTML = `<strong><i class="ph ph-bell-ringing"></i> Auto Insurance Reminders:</strong> 1. <strong>${fmt(rem1)}</strong> (20 days before expiry) &nbsp;•&nbsp; 2. <strong>${fmt(rem2)}</strong> (1 day before expiry)`;
     }
 
     function renderDetailingCategory(rowId, box) {
@@ -2405,28 +3005,33 @@
         }
     }
 
-    // ── Trading / Spare Parts Rows with Line Total ──
+    // ── Trading / Spare Parts Rows (Searchable Stock Picker + Remarks) ──
     let tradingRowCounter = 0;
-    function addTradingRow() {
+    function addTradingRow(prefill = null) {
         tradingRowCounter++;
         const rowId = `trow_${tradingRowCounter}`;
         const container = document.getElementById('trading_rows_container');
 
-        let sOpts = '<option value="">-- Choose Spare Item --</option>';
-        const allowNeg = isNegativeStockAllowed();
-        stockItems.forEach(s => {
-            if (!allowNeg && s.stock <= 0) return;
-            sOpts += `<option value="${s.id}" data-rate="${s.rate}" data-stock="${s.stock}">${s.name} (Stock: ${s.stock}) - ${CURRENCY}${s.rate}</option>`;
-        });
-
         const row = document.createElement('div');
         row.className = 'service-row-card';
         row.id = rowId;
+
+        const preId = prefill?.id || '';
+        const preName = prefill?.item_name || '';
+        const preRate = prefill?.rate !== undefined ? parseFloat(prefill.rate).toFixed(2) : '0.00';
+        const preQty = prefill?.qty !== undefined ? prefill.qty : 1;
+        const preDisc = prefill?.discount !== undefined ? parseFloat(prefill.discount).toFixed(2) : '0.00';
+        const preOp = Boolean(prefill?.is_operational);
+        const preRemark = prefill?.remarks || '';
+        const matchedStock = preId ? stockItems.find(x => String(x.id) === String(preId)) : null;
+        const stockLabel = matchedStock ? `Stock: ${matchedStock.stock} ${matchedStock.unit || ''}` : '';
+
         row.innerHTML = `
             <div class="service-row-top">
                 <div style="display:flex; align-items:center; gap:8px;">
                     <i class="ph ph-package" style="color:#475569; font-size:1.1rem;"></i>
                     <strong style="color:var(--text-dark); font-size:0.95rem;">Spare Item #${tradingRowCounter}</strong>
+                    <span class="trading-stock-badge" style="font-size:0.75rem; font-weight:700; padding:2px 8px; border-radius:8px; ${matchedStock ? ((matchedStock.stock <= 0) ? 'background:#fee2e2; color:#b91c1c;' : 'background:#e0f2fe; color:#0369a1;') : 'display:none;'}">${stockLabel}</span>
                 </div>
                 <div style="display:flex; align-items:center;">
                     <button type="button" class="btn-remove-row" onclick="removeRow('${rowId}')">
@@ -2435,17 +3040,25 @@
                 </div>
             </div>
             <div class="form-grid" style="grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));">
-                <div class="form-group">
-                    <label>Item Name *</label>
-                    <select class="form-control trading-select" onchange="onTradingSelected('${rowId}')" required>${sOpts}</select>
+                <div class="form-group" style="grid-column: span 2;">
+                    <label>Stock Item * (Search by Name, Code, Part No, Barcode)</label>
+                    <input type="hidden" class="trading-item-id" value="${preId}">
+                    <input type="hidden" class="trading-item-name" value="${preName.replace(/"/g, '&quot;')}">
+                    <button type="button" class="form-control trading-picker-btn" onclick="openStockSearchModal('${rowId}')"
+                        style="text-align:left; display:flex; justify-content:space-between; align-items:center; background:#fff; cursor:pointer;">
+                        <span class="trading-picker-label" style="color:${preName ? '#0f172a' : '#64748b'}; font-weight:${preName ? '600' : '400'};">
+                            ${preName || '-- Search & Select Stock Item --'}
+                        </span>
+                        <i class="ph ph-magnifying-glass" style="color:#d97706;"></i>
+                    </button>
                 </div>
                 <div class="form-group">
                     <label>Rate (${CURRENCY})</label>
-                    <input type="number" step="0.01" class="form-control trading-rate" value="0.00" oninput="calculateTradingLineTotal('${rowId}')">
+                    <input type="number" step="0.01" class="form-control trading-rate" value="${preRate}" oninput="calculateTradingLineTotal('${rowId}')">
                 </div>
                 <div class="form-group">
                     <label>Qty</label>
-                    <input type="number" step="1" class="form-control trading-qty" value="1" min="1" oninput="calculateTradingLineTotal('${rowId}')">
+                    <input type="number" step="0.01" class="form-control trading-qty" value="${preQty}" min="0.01" oninput="calculateTradingLineTotal('${rowId}')">
                 </div>
                 <div class="form-group">
                     <label>Total (${CURRENCY})</label>
@@ -2453,11 +3066,15 @@
                 </div>
                 <div class="form-group">
                     <label>Discount (${CURRENCY})</label>
-                    <input type="number" step="0.01" class="form-control trading-discount" value="0.00" oninput="calculateTradingLineTotal('${rowId}')">
+                    <input type="number" step="0.01" class="form-control trading-discount" value="${preDisc}" oninput="calculateTradingLineTotal('${rowId}')">
+                </div>
+                <div class="form-group" style="grid-column: span 2;">
+                    <label>Remarks (Optional)</label>
+                    <input type="text" class="form-control trading-remark" value="${preRemark.replace(/"/g, '&quot;')}" placeholder="Notes / part serial / fitting details...">
                 </div>
                 <div class="form-group" style="justify-content:center;">
                     <label style="display:flex; align-items:center; gap:6px; cursor:pointer; margin-top:20px; font-size:0.82rem;">
-                        <input type="checkbox" class="trading-op-chk" onchange="calculateTradingLineTotal('${rowId}')">
+                        <input type="checkbox" class="trading-op-chk" ${preOp ? 'checked' : ''} onchange="calculateTradingLineTotal('${rowId}')">
                         <span>Operational (0 Rate)</span>
                     </label>
                 </div>
@@ -2465,14 +3082,93 @@
         `;
         container.appendChild(row);
         calculateTradingLineTotal(rowId);
+        return rowId;
     }
 
-    function onTradingSelected(rowId) {
-        const row = document.getElementById(rowId);
-        const sel = row.querySelector('.trading-select');
-        const rate = parseFloat(sel.options[sel.selectedIndex]?.getAttribute('data-rate')) || 0;
-        row.querySelector('.trading-rate').value = rate.toFixed(2);
-        calculateTradingLineTotal(rowId);
+    function openStockSearchModal(rowId) {
+        activeStockTargetRowId = rowId;
+        const inp = document.getElementById('stock_modal_search_input');
+        if (inp) inp.value = '';
+        renderStockModalResults();
+        document.getElementById('stockSearchModal').style.display = 'flex';
+        setTimeout(() => inp?.focus(), 60);
+    }
+
+    function renderStockModalResults() {
+        const listEl = document.getElementById('stock_modal_results');
+        const countEl = document.getElementById('stock_modal_count');
+        if (!listEl) return;
+        const q = (document.getElementById('stock_modal_search_input')?.value || '').trim().toLowerCase();
+        const allowNeg = isNegativeStockAllowed();
+
+        const matches = stockItems.filter(s => {
+            if (!allowNeg && (s.stock || 0) <= 0) return false;
+            if (!q) return true;
+            const hay = `${s.name} ${s.brand} ${s.group_name} ${s.sub_group_name} ${s.product_code} ${s.part_number} ${s.alternate_part_number} ${s.barcode}`.toLowerCase();
+            return hay.includes(q);
+        });
+
+        if (countEl) countEl.innerText = `${matches.length} stock items found`;
+        if (!matches.length) {
+            listEl.innerHTML = '<div style="padding:20px; text-align:center; color:#64748b;">No matching stock items found.</div>';
+            return;
+        }
+
+        listEl.innerHTML = matches.slice(0, 80).map(s => {
+            const stk = parseFloat(s.stock || 0);
+            const stkBg = stk <= 0 ? '#fee2e2' : '#e0f2fe';
+            const stkColor = stk <= 0 ? '#b91c1c' : '#0369a1';
+            const metaParts = [s.product_code, s.part_number, s.brand, s.group_name].filter(Boolean).join(' • ');
+            return `
+                <button type="button" onclick="selectStockForRow('${s.id}')"
+                    style="text-align:left; background:#fff; border:1.5px solid #e2e8f0; border-radius:10px; padding:11px 14px; cursor:pointer; display:flex; justify-content:space-between; align-items:center; gap:12px;">
+                    <div style="min-width:0; flex:1;">
+                        <div style="font-weight:700; color:#0f172a; font-size:0.92rem;">${s.name}</div>
+                        ${metaParts ? `<div style="font-size:0.78rem; color:#64748b; margin-top:2px;">${metaParts}</div>` : ''}
+                    </div>
+                    <div style="display:flex; align-items:center; gap:10px; flex-shrink:0;">
+                        <span style="background:${stkBg}; color:${stkColor}; padding:3px 8px; border-radius:6px; font-size:0.78rem; font-weight:700;">
+                            Stock: ${stk} ${s.unit || ''}
+                        </span>
+                        <strong style="color:#000080; font-size:0.92rem;">${CURRENCY}${(s.rate || 0).toFixed(2)}</strong>
+                    </div>
+                </button>
+            `;
+        }).join('');
+    }
+
+    function selectStockForRow(stockId) {
+        if (!activeStockTargetRowId) return;
+        const row = document.getElementById(activeStockTargetRowId);
+        const s = stockItems.find(x => String(x.id) === String(stockId));
+        if (!row || !s) return;
+
+        row.querySelector('.trading-item-id').value = s.id;
+        row.querySelector('.trading-item-name').value = s.name;
+        const lbl = row.querySelector('.trading-picker-label');
+        if (lbl) {
+            lbl.innerText = s.brand ? `${s.name} (${s.brand})` : s.name;
+            lbl.style.color = '#0f172a';
+            lbl.style.fontWeight = '600';
+        }
+        const badge = row.querySelector('.trading-stock-badge');
+        if (badge) {
+            badge.style.display = 'inline-block';
+            badge.innerText = `Stock: ${s.stock} ${s.unit || ''}`;
+            if ((s.stock || 0) <= 0) {
+                badge.style.background = '#fee2e2';
+                badge.style.color = '#b91c1c';
+            } else {
+                badge.style.background = '#e0f2fe';
+                badge.style.color = '#0369a1';
+            }
+        }
+        row.querySelector('.trading-rate').value = (s.rate || 0).toFixed(2);
+        const opChk = row.querySelector('.trading-op-chk');
+        if (opChk && s.is_operational) opChk.checked = true;
+
+        closeModal('stockSearchModal');
+        calculateTradingLineTotal(activeStockTargetRowId);
     }
 
     function calculateTradingLineTotal(rowId) {
@@ -2673,12 +3369,25 @@
     function onSalesTypeChange() {
         const sType = document.getElementById('sales_type_select').value;
         const pModeGroup = document.getElementById('payment_mode_group');
+        const collectedInput = document.getElementById('amount_collected_input');
+        userEditedCollected = false;
         if (sType === 'credit') {
             pModeGroup.style.display = 'none';
+            if (collectedInput) collectedInput.readOnly = true;
         } else {
             pModeGroup.style.display = 'block';
+            if (collectedInput) collectedInput.readOnly = false;
         }
         calculateTotals();
+    }
+
+    function onAmountCollectedInput() {
+        userEditedCollected = true;
+        const grandTotal = parseFloat(document.getElementById('summary_grand_total').innerText.replace(/[^0-9.]/g, '')) || 0;
+        const collected = parseFloat(document.getElementById('amount_collected_input')?.value) || 0;
+        const balanceDue = Math.max(0, grandTotal - collected);
+        document.getElementById('summary_collected').innerText = `${CURRENCY}${collected.toFixed(2)}`;
+        document.getElementById('summary_balance_due').innerText = `${CURRENCY}${balanceDue.toFixed(2)}`;
     }
 
     // ── Real-Time Bill Summary Calculation (Matching App _billSummary) ──
@@ -2727,14 +3436,14 @@
         let subtotalTrading = 0;
         let tradingDiscount = 0;
         document.querySelectorAll('#trading_rows_container .service-row-card').forEach(row => {
-            const sel = row.querySelector('.trading-select');
+            const itemId = row.querySelector('.trading-item-id')?.value || '';
             const isOp = row.querySelector('.trading-op-chk')?.checked;
-            const tName = sel.options[sel.selectedIndex]?.text.split(' (Stock:')[0] || '';
+            const tName = row.querySelector('.trading-item-name')?.value || '';
             const rate = isOp ? 0 : (parseFloat(row.querySelector('.trading-rate')?.value) || 0);
             const qty = parseFloat(row.querySelector('.trading-qty')?.value) || 1;
             const disc = isOp ? 0 : (parseFloat(row.querySelector('.trading-discount')?.value) || 0);
 
-            if (sel.value) {
+            if (itemId) {
                 const tLineGross = rate * qty;
                 if (!isOp) {
                     subtotalTrading += tLineGross;
@@ -2856,7 +3565,11 @@
 
         const collectedInput = document.getElementById('amount_collected_input');
         const isCashInvoice = document.getElementById('sales_type_select').value === 'cash';
-        collectedInput.value = isCashInvoice ? grandTotal.toFixed(2) : '0.00';
+        if (!isCashInvoice) {
+            collectedInput.value = '0.00';
+        } else if (!userEditedCollected) {
+            collectedInput.value = grandTotal.toFixed(2);
+        }
         const collected = parseFloat(collectedInput.value) || 0;
         const balanceDue = Math.max(0, grandTotal - collected);
 
@@ -2872,6 +3585,8 @@
     function submitInvoice(e) {
         e.preventDefault();
 
+        const editInvoiceId = document.getElementById('edit_invoice_id')?.value || '';
+        const bookingIdVal = document.getElementById('booking_id_hidden')?.value || '';
         const customerId = document.getElementById('selected_customer_id').value;
         const vehicleId = document.getElementById('selected_vehicle_id').value;
         const branchId = document.getElementById('selected_branch_id_hidden').value;
@@ -2882,23 +3597,48 @@
             goToStep(1);
             return;
         }
-        if (isDirectSale && !customerId && !window.directSaleCustomerPhone) {
-            alert('Customer phone is required for counter sale.');
+        if (isDirectSale && !customerId && !window.directSaleCustomerPhone && !window.directSaleCustomerName) {
+            alert('Customer name or phone is required for counter sale.');
             return;
         }
 
         const serviceRows = document.querySelectorAll('#service_rows_container .service-row-card');
+        const hasValidCustomReminder = document.getElementById('add_custom_reminders_checkbox').checked &&
+            Array.from(document.querySelectorAll('#reminders_container .reminder-days-input'))
+                .some(inp => (parseInt(inp.value) || 0) > 0);
 
         const servicesPayload = [];
+        const insuranceReminders = [];
         let hasDetailing = false;
+        let primarySchemeId = null;
+        let primaryVoucherId = null;
 
-        serviceRows.forEach(row => {
+        for (const row of serviceRows) {
             const sel = row.querySelector('.service-select');
             const svcId = sel.value;
-            const svcName = sel.options[sel.selectedIndex]?.text.split(' (')[0] || '';
+            if (!svcId) continue;
+
+            const opt = sel.options[sel.selectedIndex];
+            const slug = (opt?.getAttribute('data-slug') || '').toLowerCase();
+            const svcName = opt?.text.split(' (')[0] || '';
+            const sNameLower = svcName.toLowerCase();
             const rate = parseFloat(row.querySelector('.service-rate').value) || 0;
             const qty = parseFloat(row.querySelector('.service-qty')?.value) || 1;
             const discount = parseFloat(row.querySelector('.service-discount').value) || 0;
+
+            // Validate Scheme Voucher if selected
+            const rowSchemeState = rowSchemesMap[row.id];
+            if (rowSchemeState && rowSchemeState.selectedSchemeId) {
+                if (!primarySchemeId) primarySchemeId = rowSchemeState.selectedSchemeId;
+                const scObj = rowSchemeState.schemes.find(s => String(s.id) === String(rowSchemeState.selectedSchemeId));
+                if (scObj && scObj.scheme_type === 'Voucher') {
+                    if (!rowSchemeState.validatedVoucherId) {
+                        alert(`Please validate the voucher for "${svcName}" before saving.`);
+                        return;
+                    }
+                    if (!primaryVoucherId) primaryVoucherId = rowSchemeState.validatedVoucherId;
+                }
+            }
 
             const svcItem = {
                 id: svcId,
@@ -2909,46 +3649,90 @@
             };
 
             const oilP = row.querySelector('.oil-product-select');
-            if (oilP && oilP.value) {
+            if (oilP) {
                 const odoVal = parseInt(row.querySelector('.oil-odometer')?.value) || 0;
+                const nextOilVal = parseInt(row.querySelector('.oil-next-km')?.value) || 0;
+                if (oilChangeOdometerRequired) {
+                    if (odoVal <= 0) {
+                        alert('Please enter Current Odometer (KM) for Oil Change.');
+                        return;
+                    }
+                    if (nextOilVal <= 0) {
+                        alert('Please enter Next Oil Change Due (KM) for Oil Change.');
+                        return;
+                    }
+                }
+                if (oilChangeReminderRequired && !hasValidCustomReminder) {
+                    alert('Please enter at least one valid Custom Reminder Day for Oil Change.');
+                    return;
+                }
                 svcItem.service_detail = {
                     service_category: 'oil_change',
                     type: 'oil_change',
-                    oil_product_id: oilP.value,
+                    oil_product_id: oilP.value || null,
                     oil_litres_used: parseFloat(row.querySelector('.oil-litres')?.value) || 0,
                     oil_filter_id: row.querySelector('.oil-filter-select')?.value || null,
-                    odometer_at_service: odoVal,
-                    odometer: odoVal,
-                    next_oil_change_km: parseInt(row.querySelector('.oil-next-km')?.value) || 0
+                    odometer_at_service: odoVal || null,
+                    odometer: odoVal || null,
+                    next_oil_change_km: nextOilVal || null
                 };
             }
 
             const tyreP = row.querySelector('.tyre-select');
-            if (tyreP && tyreP.value) {
+            if (tyreP || slug === 'tyre_change' || sNameLower.includes('tyre')) {
                 const odoVal = parseInt(row.querySelector('.tyre-odometer')?.value) || 0;
+                const nextTyreKm = parseInt(row.querySelector('.tyre-next-km')?.value) || 0;
+                if (odoVal <= 0) {
+                    alert('Please enter Current Odometer (KM) for Tyre Service.');
+                    return;
+                }
+                if (nextTyreKm <= 0) {
+                    alert('Please enter Next Tyre Change Due (KM) for Tyre Service.');
+                    return;
+                }
                 svcItem.service_detail = {
                     service_category: 'tyre_change',
                     type: 'tyre_change',
-                    tyre_id: tyreP.value,
+                    tyre_id: tyreP?.value || null,
+                    tyre_brand_id: row.querySelector('.tyre-brand-select')?.value || null,
+                    tyre_size: row.querySelector('.tyre-size')?.value || '',
                     size: row.querySelector('.tyre-size')?.value || '',
                     odometer_at_service: odoVal,
                     odometer: odoVal,
-                    next_tyre_change_km: parseInt(row.querySelector('.tyre-next-km')?.value) || 0
+                    next_tyre_change_km: nextTyreKm
                 };
             }
 
+            const alignDoneChk = row.querySelector('.alignment-done-chk');
+            const balDoneChk = row.querySelector('.balancing-done-chk');
             const alignOdo = row.querySelector('.alignment-odometer');
-            if (alignOdo) {
-                const odoVal = parseInt(alignOdo.value) || 0;
+            if (alignOdo || alignDoneChk || balDoneChk) {
+                const isBalancingOnly = !alignOdo;
+                const odoVal = parseInt(alignOdo?.value) || 0;
+                const nextAlignKm = parseInt(row.querySelector('.alignment-next-km')?.value) || 0;
+                if (!isBalancingOnly) {
+                    if (odoVal <= 0) {
+                        alert('Please enter Current Odometer (KM) for Wheel Alignment.');
+                        return;
+                    }
+                    if (nextAlignKm <= 0) {
+                        alert('Please enter Next Alignment Due (KM) for Wheel Alignment.');
+                        return;
+                    }
+                    if (!hasValidCustomReminder) {
+                        alert('Please enter at least one valid Custom Reminder Day for Wheel Alignment.');
+                        return;
+                    }
+                }
                 svcItem.service_detail = {
                     service_category: 'wheel_alignment',
                     type: 'wheel_alignment',
-                    alignment_done: true,
-                    balancing_done: false,
+                    alignment_done: alignDoneChk ? alignDoneChk.checked : !isBalancingOnly,
+                    balancing_done: balDoneChk ? balDoneChk.checked : isBalancingOnly,
                     alignment_notes: row.querySelector('.alignment-notes')?.value || '',
-                    odometer_at_service: odoVal,
-                    odometer: odoVal,
-                    next_alignment_km: parseInt(row.querySelector('.alignment-next-km')?.value) || 0
+                    odometer_at_service: odoVal || null,
+                    odometer: odoVal || null,
+                    next_alignment_km: nextAlignKm || null
                 };
             }
 
@@ -2965,13 +3749,14 @@
                 };
             }
 
-            const battP = row.querySelector('.battery-select');
-            if (battP && battP.value) {
+            const battList = rowBatteriesMap[row.id];
+            if (battList && battList.length > 0) {
                 svcItem.service_detail = {
                     service_category: 'battery_change',
                     type: 'battery_change',
-                    battery_id: battP.value,
-                    warranty: parseFloat(row.querySelector('.battery-warranty')?.value) || 1.0
+                    battery_id: battList[0].id,
+                    warranty: parseFloat(battList[0].warranty) || 1.0,
+                    battery_items: battList
                 };
             }
 
@@ -2981,7 +3766,7 @@
                 const wVal = parseInt(detailWarrantyVal.value) || 1;
                 const wUnit = row.querySelector('.detailing-warranty-unit')?.value || 'year';
                 svcItem.service_detail = {
-                    service_category: 'detailing',
+                    service_category: 'car_detailing',
                     type: 'detailing',
                     warranty_value: wVal,
                     warranty_unit: wUnit,
@@ -2989,21 +3774,65 @@
                 };
             }
 
-            servicesPayload.push(svcItem);
-        });
+            const insExpInput = row.querySelector('.insurance-expiry-input');
+            if (insExpInput) {
+                const expDateStr = insExpInput.value;
+                const insCompSel = row.querySelector('.insurance-company-select');
+                const insCompId = insCompSel?.value || null;
+                const insCompName = (insCompId && insCompSel?.selectedIndex >= 0) ? insCompSel.options[insCompSel.selectedIndex].text : null;
 
-        // Spare parts
+                svcItem.service_category = 'auto_insurance';
+                svcItem.insurance_expiry_date = expDateStr;
+                if (insCompId) svcItem.insurance_company_id = insCompId;
+                if (insCompName) svcItem.insurance_company_name = insCompName;
+
+                svcItem.service_detail = {
+                    service_category: 'auto_insurance',
+                    insurance_expiry_date: expDateStr,
+                    ...(insCompId ? { insurance_company_id: insCompId } : {}),
+                    ...(insCompName ? { insurance_company_name: insCompName } : {})
+                };
+
+                if (expDateStr) {
+                    const invBaseStr = document.getElementById('invoice_date_input').value;
+                    const invBaseD = invBaseStr ? new Date(invBaseStr + 'T00:00:00') : new Date();
+                    const expD = new Date(expDateStr + 'T00:00:00');
+                    const rem1D = new Date(expD); rem1D.setDate(rem1D.getDate() - 20);
+                    const rem2D = new Date(expD); rem2D.setDate(rem2D.getDate() - 1);
+                    const toIso = (dt) => `${dt.getFullYear()}-${String(dt.getMonth() + 1).padStart(2, '0')}-${String(dt.getDate()).padStart(2, '0')}`;
+                    const d1 = Math.round((rem1D - invBaseD) / 86400000);
+                    const d2 = Math.round((rem2D - invBaseD) / 86400000);
+                    if (d1 > 0) {
+                        insuranceReminders.push({ days_after: d1, scheduled_date: toIso(rem1D), insurance_expiry_date: expDateStr, template_name: 'insurancereminder' });
+                    }
+                    if (d2 > 0 && d2 !== d1) {
+                        insuranceReminders.push({ days_after: d2, scheduled_date: toIso(rem2D), insurance_expiry_date: expDateStr, template_name: 'insurancereminder' });
+                    }
+                }
+            }
+
+            servicesPayload.push(svcItem);
+        }
+
+        // Spare parts (with remarks)
         const tradingPayload = [];
         document.querySelectorAll('#trading_rows_container .service-row-card').forEach(row => {
-            const sel = row.querySelector('.trading-select');
-            if (sel.value) {
+            const itemId = row.querySelector('.trading-item-id')?.value || '';
+            const itemName = row.querySelector('.trading-item-name')?.value || '';
+            if (itemId) {
+                const isOp = row.querySelector('.trading-op-chk')?.checked || false;
+                const rate = parseFloat(row.querySelector('.trading-rate').value) || 0;
+                const qty = parseFloat(row.querySelector('.trading-qty').value) || 1;
+                const discount = parseFloat(row.querySelector('.trading-discount').value) || 0;
                 tradingPayload.push({
-                    id: sel.value,
-                    item_name: sel.options[sel.selectedIndex]?.text.split(' (Stock:')[0] || '',
-                    rate: parseFloat(row.querySelector('.trading-rate').value) || 0,
-                    qty: parseFloat(row.querySelector('.trading-qty').value) || 1,
-                    discount: parseFloat(row.querySelector('.trading-discount').value) || 0,
-                    is_operational: row.querySelector('.trading-op-chk')?.checked || false
+                    id: itemId,
+                    item_name: itemName,
+                    rate: rate,
+                    qty: qty,
+                    discount: discount,
+                    net_taxable: isOp ? 0 : Math.max(0, (rate * qty) - discount),
+                    is_operational: isOp,
+                    remarks: row.querySelector('.trading-remark')?.value.trim() || ''
                 });
             }
         });
@@ -3013,13 +3842,18 @@
             document.querySelectorAll('#extra_rows_container .service-row-card').forEach(row => {
                 const sel = row.querySelector('.extra-select');
                 if (sel.value) {
+                    const remarkTxt = row.querySelector('.extra-remark')?.value.trim() || '';
+                    const baseName = sel.options[sel.selectedIndex]?.text.split(' (')[0] || 'Extra';
                     servicesPayload.push({
                         id: sel.value,
-                        name: sel.options[sel.selectedIndex]?.text.split(' (')[0] || 'Extra',
+                        extra_id: sel.value,
+                        is_extra: true,
+                        name: remarkTxt ? `${baseName} (${remarkTxt})` : baseName,
                         rate: parseFloat(row.querySelector('.extra-rate').value) || 0,
                         qty: parseFloat(row.querySelector('.extra-qty').value) || 1,
                         discount: 0,
-                        remarks: row.querySelector('.extra-remark')?.value.trim() || ''
+                        remark: remarkTxt,
+                        remarks: remarkTxt
                     });
                 }
             });
@@ -3031,7 +3865,7 @@
             return;
         }
 
-        // Custom reminders payload
+        // Custom reminders payload + insurance reminders
         const remindersPayload = [];
         if (document.getElementById('add_custom_reminders_checkbox').checked) {
             document.querySelectorAll('#reminders_container .reminder-days-input').forEach(input => {
@@ -3044,11 +3878,13 @@
                     const d = String(targetDate.getDate()).padStart(2, '0');
                     remindersPayload.push({
                         days_after: days,
-                        scheduled_date: `${y}-${m}-${d}`
+                        scheduled_date: `${y}-${m}-${d}`,
+                        template_name: 'servicesreminder'
                     });
                 }
             });
         }
+        insuranceReminders.forEach(ir => remindersPayload.push(ir));
 
         const invoiceDate = document.getElementById('invoice_date_input').value;
         const salesType = document.getElementById('sales_type_select').value;
@@ -3069,11 +3905,22 @@
             taxAmt = Math.max(0, grandTotalVal - Math.max(0, subtotalVal - discountVal));
         }
 
+        const staffsList = document.getElementById('add_staffs_checkbox')?.checked
+            ? Array.from(selectedStaffIds).map(id => {
+                const st = masterStaffs.find(s => String(s.id) === String(id));
+                return st ? { id: st.id, name: st.name } : null;
+            }).filter(Boolean)
+            : [];
+
         const btn = document.getElementById('btn_submit');
         btn.disabled = true;
-        btn.innerHTML = '<i class="ph ph-spinner-gap" style="animation: spin 1s linear infinite;"></i> Creating Invoice...';
+        btn.innerHTML = editInvoiceId
+            ? '<i class="ph ph-spinner-gap" style="animation: spin 1s linear infinite;"></i> Updating Invoice...'
+            : '<i class="ph ph-spinner-gap" style="animation: spin 1s linear infinite;"></i> Creating Invoice...';
 
         const payload = {
+            ...(editInvoiceId ? { invoice_id: editInvoiceId } : {}),
+            ...(bookingIdVal ? { booking_id: bookingIdVal } : {}),
             customer_id: customerId || null,
             customer_phone: window.directSaleCustomerPhone || '',
             customer_name: window.directSaleCustomerName || '',
@@ -3083,6 +3930,7 @@
             customer_state: window.directSaleCustomerState || '',
             customer_tin: window.directSaleCustomerTin || '',
             vehicle_id: isDirectSale ? null : (vehicleId || null),
+            ...(currentVehicleData?.wheel_type ? { wheel_type: currentVehicleData.wheel_type } : {}),
             is_direct_sale: isDirectSale,
             branch_id: branchId,
             date: invoiceDate,
@@ -3101,6 +3949,9 @@
             reminders: remindersPayload,
             show_warranty_in_pdf: showWarranty,
             send_whatsapp: Boolean(document.getElementById('send_invoice_whatsapp_checkbox')?.checked),
+            ...(staffsList.length ? { staff_ids: staffsList.map(s => s.id), staffs: staffsList } : {}),
+            ...(primarySchemeId ? { scheme_id: primarySchemeId } : {}),
+            ...(primaryVoucherId ? { voucher_id: primaryVoucherId } : {}),
             services: servicesPayload,
             trading_items: tradingPayload
         };
@@ -3118,10 +3969,16 @@
             .then(res => res.json())
             .then(data => {
                 btn.disabled = false;
-                btn.innerHTML = '<i class="ph ph-check-circle"></i> Create & Finalize Invoice';
+                btn.innerHTML = editInvoiceId
+                    ? '<i class="ph ph-check-circle"></i> Update & Save Invoice'
+                    : '<i class="ph ph-check-circle"></i> Create & Finalize Invoice';
                 if (data.success) {
-                    const invId = data.invoice_id;
-                    const invNo = data.invoice_number || '';
+                    const invId = data.invoice_id || editInvoiceId;
+                    const invNo = data.invoice_number || editInvoiceData?.invoice_number || '';
+                    const modalTitle = document.getElementById('success_modal_title');
+                    if (modalTitle) {
+                        modalTitle.innerText = editInvoiceId ? 'Invoice Updated Successfully!' : 'Invoice Created Successfully!';
+                    }
                     document.getElementById('success_inv_number').innerText = invNo;
                     if (invId) {
                         const btnWa = document.getElementById('btn_modal_whatsapp');
@@ -3144,12 +4001,14 @@
                         window.location.href = '/invoices/';
                     }
                 } else {
-                    alert(`Failed to create invoice: ${data.message || 'Unknown error'}`);
+                    alert(`Failed to ${editInvoiceId ? 'update' : 'create'} invoice: ${data.message || 'Unknown error'}`);
                 }
             })
             .catch(err => {
                 btn.disabled = false;
-                btn.innerHTML = '<i class="ph ph-check-circle"></i> Create & Finalize Invoice';
+                btn.innerHTML = editInvoiceId
+                    ? '<i class="ph ph-check-circle"></i> Update & Save Invoice'
+                    : '<i class="ph ph-check-circle"></i> Create & Finalize Invoice';
                 alert(`Error: ${err.message || 'Server error occurred'}`);
             });
     }
@@ -3306,7 +4165,209 @@
             });
     }
 
+    function initEditInvoiceMode() {
+        if (!editInvoiceData || !editInvoiceData.id) return;
+
+        document.getElementById('edit_invoice_id').value = editInvoiceData.id;
+        const badge = document.getElementById('edit_mode_badge');
+        if (badge) {
+            badge.style.display = 'inline-block';
+            badge.innerText = `EDIT: ${editInvoiceData.invoice_number || ''}`;
+        }
+        const btnSubmit = document.getElementById('btn_submit');
+        if (btnSubmit) btnSubmit.innerHTML = '<i class="ph ph-check-circle"></i> Update & Save Invoice';
+        const btnChange = document.getElementById('btn_change_customer_vehicle');
+        if (btnChange) btnChange.style.display = 'none';
+
+        const branchSel = document.getElementById('branch_select');
+        if (branchSel && editInvoiceData.branch_id) branchSel.value = editInvoiceData.branch_id;
+
+        currentCustomer = editInvoiceData.customer || null;
+        currentVehicleData = editInvoiceData.vehicle || null;
+
+        const isDirect = Boolean(editInvoiceData.is_direct_sale);
+        document.getElementById('is_direct_sale').value = isDirect ? '1' : '0';
+        document.getElementById('selected_customer_id').value = currentCustomer?.id || '';
+        document.getElementById('selected_vehicle_id').value = isDirect ? '' : (currentVehicleData?.id || '');
+        document.getElementById('selected_branch_id_hidden').value = editInvoiceData.branch_id || (branchSel ? branchSel.value : '');
+
+        if (isDirect && currentCustomer) {
+            window.directSaleCustomerName = currentCustomer.name || '';
+            window.directSaleCustomerPhone = currentCustomer.phone || '';
+            window.directSaleCustomerTrn = currentCustomer.tax_number || '';
+            window.directSaleCustomerTypeId = currentCustomer.customer_type_id || '';
+            window.directSaleCustomerAddress = currentCustomer.address || '';
+            window.directSaleCustomerState = currentCustomer.state || '';
+            window.directSaleCustomerTin = currentCustomer.tin_number || '';
+        }
+
+        document.getElementById('active_branch_label').innerText = editInvoiceData.branch_name || '';
+        document.getElementById('active_customer_label').innerText = currentCustomer
+            ? (currentCustomer.phone ? `${currentCustomer.name} (${currentCustomer.phone})` : currentCustomer.name)
+            : '-';
+        if (isDirect) {
+            document.getElementById('active_vehicle_label').innerHTML = '⚡ Quick Sale <span style="font-size:0.75rem; background:#0284c7; color:#fff; padding:2px 8px; border-radius:12px; vertical-align:middle; margin-left:6px;">No Vehicle</span>';
+            document.getElementById('active_model_badge').innerText = 'Quick Sale / Direct';
+            const btnHist = document.getElementById('btn_vehicle_history');
+            if (btnHist) btnHist.style.display = 'none';
+        } else if (currentVehicleData) {
+            document.getElementById('active_vehicle_label').innerText = currentVehicleData.no || '-';
+            document.getElementById('active_model_badge').innerText = `${currentVehicleData.vehicle_type ? currentVehicleData.vehicle_type + ' - ' : ''}${currentVehicleData.type || ''}`;
+        }
+        updateWheelTypeUI();
+
+        if (editInvoiceData.date) document.getElementById('invoice_date_input').value = editInvoiceData.date;
+        document.getElementById('remarks_input').value = editInvoiceData.remarks || '';
+        if (editInvoiceData.show_warranty_in_pdf) {
+            const wChk = document.getElementById('show_warranty_in_pdf');
+            if (wChk) wChk.checked = true;
+        }
+
+        // Staffs
+        selectedStaffIds = new Set((editInvoiceData.staff_ids || []).map(String));
+        const staffChk = document.getElementById('add_staffs_checkbox');
+        if (staffChk && selectedStaffIds.size > 0) {
+            staffChk.checked = true;
+            toggleStaffsCard(staffChk);
+        } else {
+            renderStaffOptions();
+        }
+
+        // Trading / Spare Items
+        const tradingCont = document.getElementById('trading_rows_container');
+        if (tradingCont) tradingCont.innerHTML = '';
+        (editInvoiceData.trading_items || []).forEach(t => addTradingRow(t));
+
+        // Extras
+        if ((editInvoiceData.extras || []).length > 0) {
+            const extChk = document.getElementById('add_extras_checkbox');
+            extChk.checked = true;
+            document.getElementById('extra_rows_container').innerHTML = '';
+            toggleExtrasCard(extChk);
+            document.getElementById('extra_rows_container').innerHTML = '';
+            editInvoiceData.extras.forEach(ex => {
+                addExtraRow();
+                const row = document.getElementById('extra_rows_container').lastElementChild;
+                if (!row) return;
+                const sel = row.querySelector('.extra-select');
+                if (sel && ex.id) sel.value = ex.id;
+                row.querySelector('.extra-rate').value = parseFloat(ex.rate || 0).toFixed(2);
+                row.querySelector('.extra-qty').value = ex.qty || 1;
+                const rmk = row.querySelector('.extra-remark');
+                if (rmk) rmk.value = ex.remarks || '';
+                calculateExtraLineTotal(row.id);
+            });
+        }
+
+        // Reminders
+        if ((editInvoiceData.reminder_days || []).length > 0) {
+            const remChk = document.getElementById('add_custom_reminders_checkbox');
+            remChk.checked = true;
+            document.getElementById('reminders_container').style.display = 'block';
+            document.getElementById('btn_add_reminder_row').style.display = 'inline-flex';
+            document.getElementById('reminders_container').innerHTML = '';
+            editInvoiceData.reminder_days.forEach(d => addReminderRow(d));
+        }
+
+        // Payment & Collected
+        const sTypeSel = document.getElementById('sales_type_select');
+        sTypeSel.value = editInvoiceData.sales_type || 'cash';
+        onSalesTypeChange();
+        if (editInvoiceData.payment_mode) {
+            document.getElementById('payment_mode_select').value = editInvoiceData.payment_mode;
+        }
+        document.getElementById('amount_collected_input').value = parseFloat(editInvoiceData.amount_collected || 0).toFixed(2);
+        userEditedCollected = true;
+
+        goToStep(2);
+
+        fetchInvoiceServices(
+            currentCustomer?.id || '',
+            isDirect ? '' : (currentVehicleData?.id || ''),
+            editInvoiceData.branch_id || '',
+            isDirect,
+            () => {
+                const svcs = editInvoiceData.services || [];
+                if (svcs.length === 0) {
+                    addServiceRow();
+                } else {
+                    svcs.forEach(sv => {
+                        const catSlug = sv.service_type_slug || '';
+                        addServiceRow(catSlug);
+                        const row = document.getElementById('service_rows_container').lastElementChild;
+                        if (!row) return;
+                        const sSel = row.querySelector('.service-select');
+                        if (sSel && sv.id) {
+                            sSel.value = sv.id;
+                            onServiceSelected(row.id);
+                        }
+                        row.querySelector('.service-rate').value = parseFloat(sv.rate || 0).toFixed(2);
+                        const qtyInp = row.querySelector('.service-qty');
+                        if (qtyInp) qtyInp.value = sv.qty || 1;
+                        row.querySelector('.service-discount').value = parseFloat(sv.discount || 0).toFixed(2);
+
+                        const sd = sv.service_detail;
+                        if (sd) {
+                            if (sd.oil_product_id && row.querySelector('.oil-product-select')) {
+                                row.querySelector('.oil-product-select').value = sd.oil_product_id;
+                            }
+                            if (sd.oil_litres_used && row.querySelector('.oil-litres')) {
+                                row.querySelector('.oil-litres').value = sd.oil_litres_used;
+                            }
+                            if (sd.oil_filter_id && row.querySelector('.oil-filter-select')) {
+                                row.querySelector('.oil-filter-select').value = sd.oil_filter_id;
+                            }
+                            if (sd.odometer_at_service && row.querySelector('.oil-odometer')) {
+                                row.querySelector('.oil-odometer').value = sd.odometer_at_service;
+                            }
+                            if (sd.next_oil_change_km && row.querySelector('.oil-next-km')) {
+                                row.querySelector('.oil-next-km').value = sd.next_oil_change_km;
+                            }
+                            if (sd.tyre_brand_id && row.querySelector('.tyre-brand-select')) {
+                                row.querySelector('.tyre-brand-select').value = sd.tyre_brand_id;
+                                filterTyresByBrand(row.id);
+                            }
+                            if (sd.tyre_size && row.querySelector('.tyre-size')) row.querySelector('.tyre-size').value = sd.tyre_size;
+                            if (sd.odometer_at_service && row.querySelector('.tyre-odometer')) row.querySelector('.tyre-odometer').value = sd.odometer_at_service;
+                            if (sd.next_tyre_change_km && row.querySelector('.tyre-next-km')) row.querySelector('.tyre-next-km').value = sd.next_tyre_change_km;
+                            if (row.querySelector('.alignment-done-chk')) row.querySelector('.alignment-done-chk').checked = Boolean(sd.alignment_done);
+                            if (row.querySelector('.balancing-done-chk')) row.querySelector('.balancing-done-chk').checked = Boolean(sd.balancing_done);
+                            if (sd.alignment_notes && row.querySelector('.alignment-notes')) row.querySelector('.alignment-notes').value = sd.alignment_notes;
+                            if (sd.odometer_at_service && row.querySelector('.alignment-odometer')) row.querySelector('.alignment-odometer').value = sd.odometer_at_service;
+                            if (sd.next_alignment_km && row.querySelector('.alignment-next-km')) row.querySelector('.alignment-next-km').value = sd.next_alignment_km;
+                            if (sd.smoke_test_period_months && row.querySelector('.smoke-validity-select')) {
+                                row.querySelector('.smoke-validity-select').value = String(sd.smoke_test_period_months);
+                                updateSmokeTestPreview(row.id);
+                            }
+                            if (sd.odometer_at_service && row.querySelector('.smoke-odometer')) row.querySelector('.smoke-odometer').value = sd.odometer_at_service;
+                            if (sd.warranty_value && row.querySelector('.detailing-warranty-value')) row.querySelector('.detailing-warranty-value').value = sd.warranty_value;
+                            if (sd.warranty_unit && row.querySelector('.detailing-warranty-unit')) row.querySelector('.detailing-warranty-unit').value = sd.warranty_unit;
+                            if (sd.insurance_company_id && row.querySelector('.insurance-company-select')) row.querySelector('.insurance-company-select').value = sd.insurance_company_id;
+                            if (sd.insurance_expiry_date && row.querySelector('.insurance-expiry-input')) {
+                                row.querySelector('.insurance-expiry-input').value = sd.insurance_expiry_date;
+                                updateInsuranceReminderPreview(row.id);
+                            }
+                        }
+                        calculateRowLineTotal(row.id);
+                    });
+                }
+                if (editInvoiceData.tax_amount === 0) {
+                    const applyTaxCb = document.getElementById('apply_tax_checkbox');
+                    if (applyTaxCb) {
+                        applyTaxCb.checked = false;
+                        toggleTaxSection(applyTaxCb);
+                    }
+                }
+                calculateTotals();
+            }
+        );
+    }
+
     document.addEventListener('DOMContentLoaded', function () {
+        if (editInvoiceData && editInvoiceData.id) {
+            initEditInvoiceMode();
+            return;
+        }
         const urlParams = new URLSearchParams(window.location.search);
         if (urlParams.get('quick_sale') === '1') {
             openQuickCounterSaleModal();

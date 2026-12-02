@@ -132,6 +132,13 @@
                     </td>
                     <td style="text-align:center;">
                         <div style="display:flex; gap:6px; justify-content:center; align-items:center;">
+                            {% if is_full_access or user_perms.bill.edit %}
+                            <a href="{% url 'invoice_create' %}?edit={{ invoice.id }}"
+                                style="background:#eef2ff; color:#3730a3; border:1px solid #c7d2fe; text-decoration:none; padding:7px 10px; border-radius:7px; display:inline-flex; align-items:center; justify-content:center; font-size:0.95rem;"
+                                title="Edit Invoice">
+                                <i class="ph ph-pencil-simple"></i>
+                            </a>
+                            {% endif %}
                             <button type="button"
                                 onclick="openCreditNoteModal('{{ invoice.id }}')"
                                 style="background:#fdf2f8; color:#be185d; border:1px solid #fbcfe8; padding:7px 10px; border-radius:7px; cursor:pointer; font-size:0.95rem; display:inline-flex; align-items:center; justify-content:center;"

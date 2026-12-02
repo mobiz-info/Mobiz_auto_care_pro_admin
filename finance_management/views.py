@@ -15,6 +15,7 @@ from django.http import HttpResponse
 
 import sys
 import os
+import json
 # Ensure macOS Homebrew libraries (like libgobject for WeasyPrint) are searchable
 if sys.platform == 'darwin':
     os.environ['DYLD_FALLBACK_LIBRARY_PATH'] = '/opt/homebrew/lib:' + os.environ.get('DYLD_FALLBACK_LIBRARY_PATH', '')
@@ -3459,7 +3460,6 @@ def invoice_create(request):
     role = user.profile.role.name if hasattr(user, 'profile') and user.profile.role else None
 
     if request.method == 'POST':
-        import json
         if request.content_type == 'application/json':
             data = json.loads(request.body)
         else:
@@ -3480,6 +3480,11 @@ def invoice_create(request):
         if not is_direct_sale and not vehicle_id:
             return JsonResponse({'success': False, 'message': 'Vehicle is required'}, status=400)
 
+        if data.get('invoice_id'):
+            from client_management.api_views import api_update_invoice
+            request._body = json.dumps(data).encode('utf-8')
+            return api_update_invoice(request)
+
         from client_management.api_views import api_create_invoice
         request._body = json.dumps(data).encode('utf-8')
         response = api_create_invoice(request)
@@ -3489,6 +3494,7 @@ def invoice_create(request):
     from tax_management.models import CompanyTax
     from service_management.models import Service
     from master.models import (Country, OilProduct, OilFilter, TyreBrand, Tyre, Battery,
+                               InsuranceCompany, PurchaseInvoiceItem,
                                VehicleType, VehicleTypeModel, VehicleMake, VehicleBrandModel,
                                VehicleColor, EmissionStandard)
     from django.db.models import Q
@@ -3563,8 +3569,208 @@ def invoice_create(request):
     tyres = Tyre.objects.filter(is_deleted=False).select_related('tyre_brand').order_by('name')
 
     battery_qs = Battery.objects.filter(is_deleted=False, is_active=True).select_related('make', 'ampere', 'segment').order_by('make__name')
+    insurance_companies_qs = InsuranceCompany.objects.filter(is_deleted=False, is_active=True).order_by('name')
     if company:
         battery_qs = battery_qs.filter(Q(company=company) | Q(company__isnull=True))
+        insurance_companies_qs = insurance_companies_qs.filter(Q(company=company) | Q(company__isnull=True))
+
+    # Build enriched stock items list matching mobile app rate & search fields
+    stock_items_list = list(stock_qs.select_related('group', 'sub_group'))
+    latest_purchases = {}
+    if stock_items_list:
+        pi_qs = PurchaseInvoiceItem.objects.filter(
+            stock_item_id__in=[s.id for s in stock_items_list],
+            is_deleted=False,
+        ).order_by('date_added').values_list('stock_item_id', 'rate')
+        for s_id, p_rate in pi_qs:
+            latest_purchases[s_id] = float(p_rate or 0.0)
+
+    stock_items_json_list = []
+    for s in stock_items_list:
+        purchase_price = latest_purchases.get(s.id, 0.0)
+        profit_margin = float(s.profit_margin_percent or 0.0)
+        if purchase_price > 0:
+            calc_rate = round(purchase_price * (1 + profit_margin / 100.0), 2)
+        else:
+            calc_rate = float(getattr(s, 'selling_price', 0.0) or 0.0)
+        stock_items_json_list.append({
+            'id': str(s.id),
+            'name': s.item_name,
+            'rate': calc_rate,
+            'stock': float(s.quantity or 0.0),
+            'unit': s.unit or 'Pcs',
+            'brand': s.brand or '',
+            'group_name': s.group.name if s.group else '',
+            'sub_group_name': s.sub_group.name if s.sub_group else '',
+            'product_code': s.product_code or '',
+            'part_number': s.part_number or '',
+            'alternate_part_number': s.alternate_part_number or '',
+            'barcode': s.barcode or '',
+            'is_operational': bool(s.is_operational),
+        })
+
+    staff_list_json_list = [
+        {
+            'id': str(st.id),
+            'name': st.name,
+            'employee_id': getattr(st, 'employee_id', '') or '',
+            'branch_id': str(st.branch_id) if getattr(st, 'branch_id', None) else '',
+        }
+        for st in staff_qs
+    ]
+
+    insurance_companies_json_list = [
+        {'id': str(ic.id), 'name': ic.name}
+        for ic in insurance_companies_qs
+    ]
+
+    batteries_json_list = [
+        {
+            'id': str(b.id),
+            'name': f"{b.make.name} {b.ampere.name} ({b.segment.name})",
+            'make_name': b.make.name if b.make else '',
+            'ampere_name': b.ampere.name if b.ampere else '',
+            'segment_name': b.segment.name if b.segment else '',
+            'price': float(b.price or 0.0),
+            'warranty': float(b.warranty_years or 1.0),
+            'stock_qty': int(getattr(b, 'stock_qty', 0) or 0),
+        }
+        for b in battery_qs
+    ]
+
+    edit_invoice_data = None
+    edit_id = request.GET.get('edit', '').strip()
+    if edit_id:
+        edit_inv = Invoice.objects.filter(id=edit_id, is_deleted=False).select_related(
+            'customer', 'customer__customer_type', 'vehicle', 'vehicle__vehicle_type_model',
+            'vehicle__vehicle_type_model__vehicle_type', 'vehicle__emission_standard', 'branch', 'scheme'
+        ).prefetch_related(
+            'items', 'items__service', 'items__service__service_type', 'items__stock_item',
+            'items__service_detail', 'assigned_staffs', 'receipts', 'reminder_plans'
+        ).first()
+        if edit_inv:
+            if (
+                role == 'SUPER_ADMIN'
+                or (role == 'COMPANY_ADMIN' and company and edit_inv.branch and edit_inv.branch.company_id == company.id)
+                or (role == 'BRANCH_ADMIN' and managed_branch and edit_inv.branch_id == managed_branch.id)
+            ):
+                selected_branch_id = str(edit_inv.branch_id) if edit_inv.branch_id else selected_branch_id
+                edit_services = []
+                edit_extras = []
+                edit_trading = []
+                for item in edit_inv.items.filter(is_deleted=False):
+                    if item.stock_item:
+                        edit_trading.append({
+                            'id': str(item.stock_item.id),
+                            'item_name': item.service_name,
+                            'rate': float(item.rate or 0),
+                            'qty': float(item.qty or 1),
+                            'discount': float(item.discount or 0),
+                            'is_operational': bool(item.is_operational),
+                            'remarks': item.remarks or '',
+                        })
+                        continue
+                    is_ext = bool(getattr(item, 'extra_id', None))
+                    ext_id = str(item.extra_id) if is_ext else None
+                    if not is_ext and not item.service_id and item.service_name:
+                        base_name = item.service_name.strip().split('(')[0].strip()
+                        ext_match = Extra.objects.filter(
+                            Q(company=edit_inv.branch.company) | Q(company__isnull=True),
+                            name__iexact=base_name,
+                            is_deleted=False,
+                        ).first()
+                        if ext_match:
+                            is_ext = True
+                            ext_id = str(ext_match.id)
+                    if is_ext:
+                        edit_extras.append({
+                            'id': ext_id,
+                            'name': item.service_name,
+                            'rate': float(item.rate or 0),
+                            'qty': float(item.qty or 1),
+                            'remarks': item.remarks or '',
+                        })
+                    else:
+                        sd = getattr(item, 'service_detail', None)
+                        sd_payload = None
+                        if sd:
+                            sd_payload = {
+                                'service_category': sd.service_category,
+                                'oil_product_id': str(sd.oil_product_id) if sd.oil_product_id else '',
+                                'oil_litres_used': float(sd.oil_litres_used) if sd.oil_litres_used is not None else 0,
+                                'oil_filter_id': str(sd.oil_filter_id) if sd.oil_filter_id else '',
+                                'odometer_at_service': sd.odometer_at_service or 0,
+                                'next_oil_change_km': sd.next_oil_change_km or 0,
+                                'tyre_brand_id': str(sd.tyre_brand_id) if sd.tyre_brand_id else '',
+                                'tyre_size': sd.tyre_size or '',
+                                'next_tyre_change_km': sd.next_tyre_change_km or 0,
+                                'alignment_done': bool(sd.alignment_done),
+                                'balancing_done': bool(sd.balancing_done),
+                                'alignment_notes': sd.alignment_notes or '',
+                                'next_alignment_km': sd.next_alignment_km or 0,
+                                'smoke_test_period_months': sd.smoke_test_period_months or 12,
+                                'warranty_value': sd.warranty_value or 1,
+                                'warranty_unit': sd.warranty_unit or 'year',
+                                'insurance_expiry_date': str(sd.insurance_expiry_date) if sd.insurance_expiry_date else '',
+                                'insurance_company_id': str(sd.insurance_company_id) if sd.insurance_company_id else '',
+                            }
+                        edit_services.append({
+                            'id': str(item.service_id) if item.service_id else '',
+                            'name': item.service_name,
+                            'service_type_slug': item.service.service_type.slug if (item.service and item.service.service_type) else (sd.service_category if sd else ''),
+                            'rate': float(item.rate or 0),
+                            'qty': float(item.qty or 1),
+                            'discount': float(item.discount or 0),
+                            'service_detail': sd_payload,
+                        })
+                last_rcpt = edit_inv.receipts.filter(is_deleted=False).order_by('-date_added').first()
+                rem_days = []
+                for rp in edit_inv.reminder_plans.filter(is_deleted=False).order_by('reminder_no', 'scheduled_date'):
+                    if (rp.template_name or '') not in ('insurancereminder', 'smoketest') and rp.scheduled_date and edit_inv.date:
+                        d_after = (rp.scheduled_date - edit_inv.date).days
+                        if d_after > 0:
+                            rem_days.append(d_after)
+                v_obj = edit_inv.vehicle
+                edit_invoice_data = {
+                    'id': str(edit_inv.id),
+                    'invoice_number': edit_inv.invoice_number,
+                    'date': str(edit_inv.date),
+                    'branch_id': str(edit_inv.branch_id) if edit_inv.branch_id else '',
+                    'branch_name': edit_inv.branch.name if edit_inv.branch else '',
+                    'is_direct_sale': bool(edit_inv.is_direct_sale),
+                    'sales_type': 'credit' if edit_inv.invoice_type == 'creditinvoice' and float(edit_inv.amount_collected or 0) == 0 else 'cash',
+                    'payment_mode': last_rcpt.payment_mode if last_rcpt else 'cash',
+                    'amount_collected': float(edit_inv.amount_collected or 0),
+                    'discount': float(edit_inv.discount or 0),
+                    'tax_amount': float(edit_inv.tax_amount or 0),
+                    'remarks': edit_inv.remarks or '',
+                    'show_warranty_in_pdf': bool(edit_inv.show_warranty_in_pdf),
+                    'scheme_id': str(edit_inv.scheme_id) if edit_inv.scheme_id else '',
+                    'customer': {
+                        'id': str(edit_inv.customer.id) if edit_inv.customer else '',
+                        'name': edit_inv.customer.name if edit_inv.customer else '',
+                        'phone': edit_inv.customer.phone if edit_inv.customer else '',
+                        'tax_number': edit_inv.customer.tax_number or '' if edit_inv.customer else '',
+                        'customer_type_id': str(edit_inv.customer.customer_type_id) if (edit_inv.customer and edit_inv.customer.customer_type_id) else '',
+                        'address': edit_inv.customer.address or '' if edit_inv.customer else '',
+                        'state': edit_inv.customer.state or '' if edit_inv.customer else '',
+                        'tin_number': edit_inv.customer.tin_number or '' if edit_inv.customer else '',
+                    },
+                    'vehicle': {
+                        'id': str(v_obj.id),
+                        'no': v_obj.vehicle_number,
+                        'vehicle_type': v_obj.vehicle_type_model.vehicle_type.name if (v_obj.vehicle_type_model and v_obj.vehicle_type_model.vehicle_type) else '',
+                        'type': v_obj.vehicle_type_model.name if v_obj.vehicle_type_model else '',
+                        'wheel_type': v_obj.wheel_type or '',
+                        'current_odometer_km': v_obj.current_odometer_km or 0,
+                        'emission_standard': v_obj.emission_standard.name if v_obj.emission_standard else '',
+                    } if v_obj else None,
+                    'staff_ids': [str(st.id) for st in edit_inv.assigned_staffs.all()],
+                    'services': edit_services,
+                    'extras': edit_extras,
+                    'trading_items': edit_trading,
+                    'reminder_days': rem_days,
+                }
     
     company_taxes = []
     if company:
@@ -3616,6 +3822,12 @@ def invoice_create(request):
         'customers': customer_qs,
         'services': service_qs,
         'stock_items': stock_qs,
+        'stock_items_json': json.dumps(stock_items_json_list),
+        'staff_list_json': json.dumps(staff_list_json_list),
+        'insurance_companies_json': json.dumps(insurance_companies_json_list),
+        'batteries_json': json.dumps(batteries_json_list),
+        'edit_invoice_json': json.dumps(edit_invoice_data) if edit_invoice_data else 'null',
+        'booking_id': request.GET.get('booking_id', '').strip(),
         'branch_allow_negative_stock_json': json.dumps({
             str(b.id): bool(getattr(getattr(b, 'invoice_customisation', None), 'allow_negative_stock', False))
             for b in branches_qs
