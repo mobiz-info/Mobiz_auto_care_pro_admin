@@ -1,0 +1,74 @@
+{% extends 'base.html' %}
+
+{% block title %}{{ title }} - Mobiz Autocare Pro{% endblock %}
+{% block page_title %}{{ title }}{% endblock %}
+{% block breadcrumb_active %}Smoke Test Validity{% endblock %}
+
+{% block content %}
+<div class="premium-form-container" style="max-width: 540px;">
+    <div class="premium-form-title">
+        <i class="ph ph-wind" style="color: #000080; font-size: 1.5rem;"></i>
+        {{ title }}
+    </div>
+
+    <form method="POST">
+        {% csrf_token %}
+
+        <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 16px;">
+            <div class="form-group">
+                <label>Validity *</label>
+                {{ form.validity_value }}
+                <small style="color: #64748b;">Enter number (e.g. 3, 6, 1, 2)</small>
+            </div>
+
+            <div class="form-group">
+                <label>Unit (Month / Year) *</label>
+                {{ form.validity_unit }}
+                <small style="color: #64748b;">Select Month or Year</small>
+            </div>
+        </div>
+
+        <div id="validity_preview_box" style="margin: 14px 0; padding: 12px 14px; border-radius: 10px; background: #f8fafc; border: 1px solid #e2e8f0; font-size: 0.88rem; color: #334155;">
+            Preview: <strong id="validity_preview_text" style="color:#000080;">-</strong>
+        </div>
+
+        <div class="form-group" style="flex-direction: row; align-items: center; gap: 10px; margin-top: 10px;">
+            {{ form.is_active }}
+            <label for="{{ form.is_active.id_for_label }}" style="margin: 0; cursor: pointer;">Active</label>
+        </div>
+
+        <div class="form-actions">
+            <a href="{% url 'smoke_test_validity_list' %}" class="btn-secondary">Cancel</a>
+            <button type="submit" class="btn-primary">
+                <i class="ph ph-check-circle"></i> Save Validity
+            </button>
+        </div>
+    </form>
+</div>
+
+<script>
+document.addEventListener('DOMContentLoaded', function() {
+    const valInput = document.getElementById('{{ form.validity_value.id_for_label }}');
+    const unitSelect = document.getElementById('{{ form.validity_unit.id_for_label }}');
+    const previewEl = document.getElementById('validity_preview_text');
+
+    function updatePreview() {
+        const val = parseInt(valInput?.value, 10);
+        const unit = unitSelect?.value || 'month';
+        if (!val || val < 1) {
+            previewEl.textContent = 'Enter a valid number';
+            return;
+        }
+        const unitLabel = (unit === 'year' ? 'Year' : 'Month') + (val === 1 ? '' : 's');
+        const totalMonths = unit === 'year' ? val * 12 : val;
+        const totalDays = unit === 'year' ? val * 365 : val * 30;
+        previewEl.textContent = `${val} ${unitLabel} (${totalMonths} Months / ${totalDays} Days)`;
+    }
+
+    valInput?.addEventListener('input', updatePreview);
+    unitSelect?.addEventListener('change', updatePreview);
+    updatePreview();
+});
+</script>
+{% endblock %}
+

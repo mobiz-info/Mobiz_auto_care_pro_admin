@@ -3430,3 +3430,116 @@ def insurance_company_delete(request, id):
     instance.save()
     messages.success(request, "Insurance Company deleted successfully")
     return redirect('insurance_company_list')
+
+
+# ==========================================
+# SMOKE TEST VALIDITY MASTER
+# ==========================================
+
+def _resolve_master_company(user):
+    """Return None for Super Admin (global scope), else the user's company."""
+    profile = getattr(user, 'profile', None)
+    role_name = profile.role.name if (profile and profile.role) else None
+    if user.is_superuser or role_name == 'SUPER_ADMIN':
+        return None
+    company = getattr(profile, 'company', None) if profile else None
+    if not company and getattr(user, 'managed_branch', None):
+        company = user.managed_branch.company
+    return company
+
+
+@login_required
+def smoke_test_validity_list(request):
+    search = request.GET.get('search', '').strip()
+    company = _resolve_master_company(request.user)
+
+    queryset = SmokeTestValidity.objects.filter(is_deleted=False)
+    if company:
+        queryset = queryset.filter(Q(company=company) | Q(company__isnull=True))
+
+    items = sorted(queryset, key=lambda x: x.months)
+    if search:
+        q_lower = search.lower()
+        items = [
+            x for x in items
+            if q_lower in x.label.lower()
+            or q_lower in str(x.months)
+            or q_lower in str(x.validity_value)
+        ]
+
+    paginator = Paginator(items, 20)
+    page_obj = paginator.get_page(request.GET.get('page'))
+
+    return render(request, 'smoke_test_validity/list.html', {
+        'page_obj': page_obj,
+        'search': search,
+        'user_company': company,
+        'title': 'Smoke Test Validity Master',
+    })
+
+
+@login_required
+def smoke_test_validity_create(request):
+    company = _resolve_master_company(request.user)
+    form = SmokeTestValidityForm(request.POST or None)
+    if request.method == 'POST' and form.is_valid():
+        instance = form.save(commit=False)
+        target_months = instance.months
+        dup_qs = SmokeTestValidity.objects.filter(is_deleted=False, company=company)
+        if any(d.months == target_months for d in dup_qs):
+            messages.error(request, f"'{instance.label}' already exists.")
+        else:
+            instance.auto_id = get_auto_id(SmokeTestValidity)
+            instance.creator = request.user
+            instance.company = company
+            instance.save()
+            messages.success(request, f"Smoke test validity '{instance.label}' added successfully.")
+            return redirect('smoke_test_validity_list')
+
+    return render(request, 'smoke_test_validity/create.html', {
+        'form': form,
+        'title': 'Add Smoke Test Validity',
+    })
+
+
+@login_required
+def smoke_test_validity_edit(request, id):
+    company = _resolve_master_company(request.user)
+    instance = get_object_or_404(SmokeTestValidity, id=id, is_deleted=False)
+    if company and instance.company_id != company.id:
+        messages.error(request, "Global validity presets can only be edited by Super Admin.")
+        return redirect('smoke_test_validity_list')
+
+    form = SmokeTestValidityForm(request.POST or None, instance=instance)
+    if request.method == 'POST' and form.is_valid():
+        updated = form.save(commit=False)
+        target_months = updated.months
+        dup_qs = SmokeTestValidity.objects.filter(is_deleted=False, company=instance.company).exclude(id=instance.id)
+        if any(d.months == target_months for d in dup_qs):
+            messages.error(request, f"'{updated.label}' already exists.")
+        else:
+            updated.updater = request.user
+            updated.save()
+            messages.success(request, f"Smoke test validity '{updated.label}' updated successfully.")
+            return redirect('smoke_test_validity_list')
+
+    return render(request, 'smoke_test_validity/create.html', {
+        'form': form,
+        'title': 'Edit Smoke Test Validity',
+    })
+
+
+@login_required
+def smoke_test_validity_delete(request, id):
+    company = _resolve_master_company(request.user)
+    instance = get_object_or_404(SmokeTestValidity, id=id, is_deleted=False)
+    if company and instance.company_id != company.id:
+        messages.error(request, "Global validity presets can only be deleted by Super Admin.")
+        return redirect('smoke_test_validity_list')
+
+    instance.is_deleted = True
+    instance.updater = request.user
+    instance.save()
+    messages.success(request, "Smoke test validity deleted successfully.")
+    return redirect('smoke_test_validity_list')
+

@@ -196,5 +196,11 @@ urlpatterns = [
     path('insurance-company/create/', views.insurance_company_create, name='insurance_company_create'),
     path('insurance-company/edit/<uuid:id>/', views.insurance_company_edit, name='insurance_company_edit'),
     path('insurance-company/delete/<uuid:id>/', views.insurance_company_delete, name='insurance_company_delete'),
+
+    # Smoke Test Validity CRUD
+    path('smoke-test-validity/', views.smoke_test_validity_list, name='smoke_test_validity_list'),
+    path('smoke-test-validity/create/', views.smoke_test_validity_create, name='smoke_test_validity_create'),
+    path('smoke-test-validity/edit/<uuid:id>/', views.smoke_test_validity_edit, name='smoke_test_validity_edit'),
+    path('smoke-test-validity/delete/<uuid:id>/', views.smoke_test_validity_delete, name='smoke_test_validity_delete'),
 ]
 

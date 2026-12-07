@@ -1,0 +1,91 @@
+{% extends 'base.html' %}
+
+{% block title %}{{ title }} - Mobiz Autocare Pro{% endblock %}
+{% block page_title %}{{ title }}{% endblock %}
+{% block breadcrumb_active %}Smoke Test Validity{% endblock %}
+
+{% block content %}
+<div class="list-container">
+    <div class="list-header">
+        <form method="GET" class="search-wrapper">
+            <i class="ph ph-magnifying-glass search-icon"></i>
+            <input type="text" name="search" value="{{ search }}" placeholder="Search e.g. 2 Years, 6 Months..." class="search-input">
+        </form>
+
+        <a href="{% url 'smoke_test_validity_create' %}" class="btn-create">
+            <i class="ph-bold ph-plus"></i> Add Validity
+        </a>
+    </div>
+
+    <div style="overflow-x: auto;">
+        <table class="premium-table">
+            <thead>
+                <tr>
+                    <th style="width: 60px;">#</th>
+                    <th>Validity</th>
+                    <th>Duration (Months)</th>
+                    <th>Duration (Days)</th>
+                    <th>Scope</th>
+                    <th>Status</th>
+                    <th style="text-align:right;">Action</th>
+                </tr>
+            </thead>
+            <tbody>
+                {% for obj in page_obj %}
+                <tr>
+                    <td style="color:#94a3b8;">{{ forloop.counter }}</td>
+                    <td style="font-weight:700; color:#1e293b;">{{ obj.label }}</td>
+                    <td>{{ obj.months }} Months</td>
+                    <td>{{ obj.days }} Days</td>
+                    <td>
+                        {% if obj.company %}
+                            <span style="background:#e0f2fe; color:#0369a1; padding:3px 8px; border-radius:6px; font-size:0.75rem; font-weight:600;">{{ obj.company.company_name }}</span>
+                        {% else %}
+                            <span style="background:#f1f5f9; color:#475569; padding:3px 8px; border-radius:6px; font-size:0.75rem; font-weight:600;">Global</span>
+                        {% endif %}
+                    </td>
+                    <td>
+                        {% if obj.is_active %}
+                            <span style="background:#d1fae5; color:#065f46; padding:2px 8px; border-radius:4px; font-size:0.75rem; font-weight:600;">Active</span>
+                        {% else %}
+                            <span style="background:#fee2e2; color:#991b1b; padding:2px 8px; border-radius:4px; font-size:0.75rem; font-weight:600;">Inactive</span>
+                        {% endif %}
+                    </td>
+                    <td style="text-align:right;">
+                        {% if not user_company or obj.company_id == user_company.id %}
+                        <div style="display:flex; gap:8px; justify-content:flex-end;">
+                            <a href="{% url 'smoke_test_validity_edit' obj.pk %}" class="action-btn edit" title="Edit">
+                                <i class="ph ph-pencil-simple"></i>
+                            </a>
+                            <a href="{% url 'smoke_test_validity_delete' obj.pk %}" onclick="return confirm('Delete {{ obj.label }}?')" class="action-btn delete" title="Delete">
+                                <i class="ph ph-trash"></i>
+                            </a>
+                        </div>
+                        {% else %}
+                        <span style="font-size:0.75rem; color:#94a3b8;">Global Preset</span>
+                        {% endif %}
+                    </td>
+                </tr>
+                {% empty %}
+                <tr>
+                    <td colspan="7" style="text-align:center; padding:40px; color:#94a3b8;">No smoke test validities configured yet.</td>
+                </tr>
+                {% endfor %}
+            </tbody>
+        </table>
+    </div>
+
+    {% if page_obj.paginator.num_pages > 1 %}
+    <div class="pagination">
+        {% if page_obj.has_previous %}
+            <a href="?page={{ page_obj.previous_page_number }}&search={{ search }}" class="page-link">Previous</a>
+        {% endif %}
+        <span>Page {{ page_obj.number }} of {{ page_obj.paginator.num_pages }}</span>
+        {% if page_obj.has_next %}
+            <a href="?page={{ page_obj.next_page_number }}&search={{ search }}" class="page-link">Next</a>
+        {% endif %}
+    </div>
+    {% endif %}
+</div>
+{% endblock %}
+

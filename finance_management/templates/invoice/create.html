@@ -1425,6 +1425,7 @@
 
     const masterStaffs = {{ staff_list_json|default:'[]'|safe }};
     const masterInsuranceCompanies = {{ insurance_companies_json|default:'[]'|safe }};
+    const smokeTestValidities = {{ smoke_test_validities_json|default:'[]'|safe }};
     const editInvoiceData = {{ edit_invoice_json|default:'null'|safe }};
 
     // Master arrays from Django
@@ -2651,10 +2652,13 @@
                 <div class="form-group">
                     <label>Renewal Validity *</label>
                     <select class="form-control smoke-validity-select" onchange="updateSmokeTestPreview('${rowId}')">
-                        <option value="3" ${defaultMonths === 3 ? 'selected' : ''}>3 Months</option>
-                        <option value="6" ${defaultMonths === 6 ? 'selected' : ''}>6 Months (BS-1/2/3)</option>
-                        <option value="12" ${defaultMonths === 12 ? 'selected' : ''}>1 Year (BS-4/6)</option>
-                        <option value="36" ${defaultMonths === 36 ? 'selected' : ''}>3 Years</option>
+                        ${(smokeTestValidities && smokeTestValidities.length ? smokeTestValidities : [
+                            { months: 3, days: 90, label: '3 Months' },
+                            { months: 6, days: 180, label: '6 Months' },
+                            { months: 12, days: 365, label: '1 Year' },
+                            { months: 24, days: 730, label: '2 Years' },
+                            { months: 36, days: 1095, label: '3 Years' }
+                        ]).map(v => `<option value="${v.months}" data-days="${v.days}" ${defaultMonths === v.months ? 'selected' : ''}>${v.label}</option>`).join('')}
                     </select>
                 </div>
                 <div class="form-group">
@@ -2673,11 +2677,9 @@
         if (!row) return;
         const sel = row.querySelector('.smoke-validity-select');
         const months = parseInt(sel?.value) || 12;
-        let days = 365;
-        if (months === 3) days = 90;
-        else if (months === 6) days = 180;
-        else if (months === 36) days = 1095;
-        else days = 365;
+        const selectedOpt = sel?.options?.[sel.selectedIndex];
+        const optDays = parseInt(selectedOpt?.dataset?.days);
+        const days = optDays || ((months % 12 === 0) ? (months / 12) * 365 : months * 30);
         const baseStr = document.getElementById('invoice_date_input')?.value;
         const baseDate = baseStr ? new Date(baseStr + 'T00:00:00') : new Date();
         const nextDate = new Date(baseDate);
@@ -4236,7 +4238,19 @@
                             if (sd.odometer_at_service && row.querySelector('.alignment-odometer')) row.querySelector('.alignment-odometer').value = sd.odometer_at_service;
                             if (sd.next_alignment_km && row.querySelector('.alignment-next-km')) row.querySelector('.alignment-next-km').value = sd.next_alignment_km;
                             if (sd.smoke_test_period_months && row.querySelector('.smoke-validity-select')) {
-                                row.querySelector('.smoke-validity-select').value = String(sd.smoke_test_period_months);
+                                const smokeSel = row.querySelector('.smoke-validity-select');
+                                const targetVal = String(sd.smoke_test_period_months);
+                                if (![...smokeSel.options].some(o => o.value === targetVal)) {
+                                    const m = parseInt(targetVal) || 12;
+                                    const d = (m % 12 === 0) ? (m / 12) * 365 : m * 30;
+                                    const lbl = (m % 12 === 0) ? `${m / 12} Year${m / 12 === 1 ? '' : 's'}` : `${m} Month${m === 1 ? '' : 's'}`;
+                                    const extraOpt = document.createElement('option');
+                                    extraOpt.value = targetVal;
+                                    extraOpt.dataset.days = String(d);
+                                    extraOpt.textContent = lbl;
+                                    smokeSel.appendChild(extraOpt);
+                                }
+                                smokeSel.value = targetVal;
                                 updateSmokeTestPreview(row.id);
                             }
                             if (sd.odometer_at_service && row.querySelector('.smoke-odometer')) row.querySelector('.smoke-odometer').value = sd.odometer_at_service;

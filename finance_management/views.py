@@ -3848,6 +3848,9 @@ def invoice_create(request):
         'invoice_vehicle_brands': VehicleBrandModel.objects.filter(is_active=True, is_deleted=False).select_related('make', 'vehicle_type_model').order_by('name'),
         'invoice_vehicle_colors': VehicleColor.objects.filter(is_deleted=False).order_by('name'),
         'invoice_emission_standards': EmissionStandard.objects.filter(is_deleted=False).order_by('name'),
+        'smoke_test_validities_json': json.dumps(
+            __import__('master.models', fromlist=['get_smoke_test_validity_options']).get_smoke_test_validity_options(company=company)
+        ),
         'company_taxes': company_taxes,
         'is_tax_inclusive': bool(getattr(company, 'is_tax_inclusive', False)),
         'whatsapp_invoice_enabled': whatsapp_invoice_enabled,

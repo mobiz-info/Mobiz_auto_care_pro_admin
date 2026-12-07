@@ -909,3 +909,106 @@ class SupplierPayment(BaseModel):
 
     def __str__(self):
         return f"Payment to {self.supplier.name} - ₹{self.amount_paid} ({self.payment_mode})"
+
+
+class SmokeTestValidity(BaseModel):
+    """Configurable smoke test renewal validity periods (e.g. 3 Months, 2 Years)."""
+    UNIT_MONTH = 'month'
+    UNIT_YEAR = 'year'
+    UNIT_CHOICES = (
+        (UNIT_MONTH, 'Month'),
+        (UNIT_YEAR, 'Year'),
+    )
+
+    company = models.ForeignKey(
+        Client,
+        on_delete=models.CASCADE,
+        null=True,
+        blank=True,
+        related_name='smoke_test_validities',
+    )
+    validity_value = models.PositiveIntegerField(
+        help_text="Validity number (e.g. 3, 6, 1, 2, 3)"
+    )
+    validity_unit = models.CharField(
+        max_length=10,
+        choices=UNIT_CHOICES,
+        default=UNIT_MONTH,
+    )
+    is_active = models.BooleanField(default=True)
+
+    class Meta:
+        ordering = ['validity_unit', 'validity_value']
+
+    @property
+    def months(self):
+        val = int(self.validity_value or 0)
+        return val * 12 if self.validity_unit == self.UNIT_YEAR else val
+
+    @property
+    def days(self):
+        val = int(self.validity_value or 0)
+        return val * 365 if self.validity_unit == self.UNIT_YEAR else val * 30
+
+    @property
+    def label(self):
+        val = int(self.validity_value or 0)
+        unit_name = 'Year' if self.validity_unit == self.UNIT_YEAR else 'Month'
+        suffix = '' if val == 1 else 's'
+        return f"{val} {unit_name}{suffix}"
+
+    def __str__(self):
+        return f"{self.label} ({self.months} Months)"
+
+
+def get_smoke_test_validity_options(company=None):
+    """Return active smoke test validity options ordered by total months."""
+    qs = SmokeTestValidity.objects.filter(is_deleted=False, is_active=True)
+    if company:
+        qs = qs.filter(models.Q(company=company) | models.Q(company__isnull=True))
+    else:
+        qs = qs.filter(company__isnull=True)
+
+    # Deduplicate by total months, preferring company-specific entries over global ones
+    by_months = {}
+    for item in qs:
+        m = item.months
+        if m <= 0:
+            continue
+        if m not in by_months or (company and item.company_id == company.id):
+            by_months[m] = {
+                'id': str(item.id),
+                'value': int(item.validity_value),
+                'unit': item.validity_unit,
+                'months': m,
+                'days': item.days,
+                'label': item.label,
+            }
+
+    if not by_months:
+        # Fallback defaults if table has not been seeded yet
+        return [
+            {'id': '3m', 'value': 3, 'unit': 'month', 'months': 3, 'days': 90, 'label': '3 Months'},
+            {'id': '6m', 'value': 6, 'unit': 'month', 'months': 6, 'days': 180, 'label': '6 Months'},
+            {'id': '12m', 'value': 1, 'unit': 'year', 'months': 12, 'days': 365, 'label': '1 Year'},
+            {'id': '24m', 'value': 2, 'unit': 'year', 'months': 24, 'days': 730, 'label': '2 Years'},
+            {'id': '36m', 'value': 3, 'unit': 'year', 'months': 36, 'days': 1095, 'label': '3 Years'},
+        ]
+
+    return sorted(by_months.values(), key=lambda x: x['months'])
+
+
+def compute_smoke_test_days(validity_months, company=None):
+    """Resolve renewal duration in days for a given validity_months value."""
+    try:
+        m = int(validity_months or 12)
+    except (TypeError, ValueError):
+        m = 12
+    if m <= 0:
+        m = 12
+
+    for opt in get_smoke_test_validity_options(company=company):
+        if opt['months'] == m:
+            return opt['days']
+
+    return (m // 12) * 365 if m % 12 == 0 else m * 30

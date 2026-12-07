@@ -463,3 +463,25 @@ class BankAccountForm(forms.ModelForm):
         self.fields['bank_name'].required = True
         self.fields['account_number'].required = True
         self.fields['opening_balance'].required = True
+
+
+class SmokeTestValidityForm(forms.ModelForm):
+    """Form for configuring smoke test validity value and Month/Year unit."""
+    class Meta:
+        model = SmokeTestValidity
+        fields = ['validity_value', 'validity_unit', 'is_active']
+        widgets = {
+            'validity_value': forms.NumberInput(attrs={
+                'class': 'form-control',
+                'placeholder': 'e.g. 3, 6, 1, 2',
+                'min': '1',
+            }),
+            'validity_unit': forms.Select(attrs={'class': 'form-control'}),
+            'is_active': forms.CheckboxInput(attrs={'class': 'form-check-input'}),
+        }
+
+    def clean_validity_value(self):
+        val = self.cleaned_data.get('validity_value')
+        if not val or val < 1:
+            raise forms.ValidationError("Validity must be at least 1.")
+        return val

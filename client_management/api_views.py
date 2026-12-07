@@ -944,6 +944,9 @@ def api_get_services(request):
         oil_change_odometer_required = branch_customisation.oil_change_odometer_required if branch_customisation else True
         oil_change_reminder_required = branch_customisation.oil_change_reminder_required if branch_customisation else True
 
+        from master.models import get_smoke_test_validity_options
+        smoke_test_validity_options = get_smoke_test_validity_options(company=company)
+
         return JsonResponse({
             'success': True,
             'services': services_data,
@@ -957,6 +960,7 @@ def api_get_services(request):
             'whatsapp_invoice_enabled': whatsapp_invoice_enabled,
             'oil_change_odometer_required': oil_change_odometer_required,
             'oil_change_reminder_required': oil_change_reminder_required,
+            'smoke_test_validity_options': smoke_test_validity_options,
         })
         
     except (Customer.DoesNotExist, CustomerVehicle.DoesNotExist) as e:
@@ -1505,15 +1509,10 @@ def _save_invoice_service_detail(item, detail_data, invoice, vehicle, user):
                     if any(k in name_upper for k in bs3_keywords):
                         validity_months = 6
 
+        from master.models import compute_smoke_test_days
         detail.smoke_test_period_months = validity_months
-        if validity_months == 3:
-            days = 90
-        elif validity_months == 6:
-            days = 180
-        elif validity_months == 36:
-            days = 1095
-        else:
-            days = 365
+        company_for_smoke = getattr(invoice.branch, 'company', None) if (invoice and invoice.branch) else None
+        days = compute_smoke_test_days(validity_months, company=company_for_smoke)
         next_date = invoice.date + timedelta(days=days)
         detail.next_smoke_test_date = next_date
 
