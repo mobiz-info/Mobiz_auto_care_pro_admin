@@ -4477,6 +4477,57 @@ def api_report_stock_movement(request):
 
 
 @csrf_exempt
+def api_report_stock_movement(request):
+    """Stock Movement Report API: Opening, Stock In, Stock Out, Closing & Ledger."""
+    if request.method != 'GET':
+        return JsonResponse({'success': False, 'message': 'Only GET method is allowed'}, status=405)
+    user = get_user_from_token(request)
+    if not user:
+        return JsonResponse({'success': False, 'message': 'Unauthorized'}, status=401)
+    try:
+        from finance_management.stock_movement import build_stock_movement_report_data
+        from_date, to_date = _parse_dates(request)
+        company, scope = _report_scope(user, request.GET.get('branch_id'))
+        branch_obj = scope.get('branch')
+
+        movement_filter = request.GET.get('movement_filter', 'all').strip().lower()
+        item_type = request.GET.get('item_type', 'all').strip().lower()
+        search = request.GET.get('search', '').strip()
+
+        report_data = build_stock_movement_report_data(
+            company=company,
+            branch=branch_obj,
+            from_date=from_date,
+            to_date=to_date,
+            item_type=item_type,
+            movement_filter=movement_filter,
+            search=search,
+        )
+
+        summary = report_data['summary']
+        return JsonResponse({
+            'success': True,
+            'report_name': 'Stock Movement Report',
+            'from_date': from_date.strftime('%d-%m-%Y'),
+            'to_date': to_date.strftime('%d-%m-%Y'),
+            'summary': summary,
+            'total_items': summary['total_items'],
+            'moved_items': summary['moved_items'],
+            'total_opening_qty': summary['total_opening_qty'],
+            'total_in_qty': summary['total_in_qty'],
+            'total_out_qty': summary['total_out_qty'],
+            'total_closing_qty': summary['total_closing_qty'],
+            'total_closing_value': summary['total_closing_value'],
+            'total_transactions': summary['total_transactions'],
+            'is_branch_filtered': summary['is_branch_filtered'],
+            'rows': report_data['rows'],
+            'ledger_rows': report_data['ledger_rows'],
+        })
+    except Exception as e:
+        return JsonResponse({'success': False, 'message': str(e)}, status=500)
+
+
+@csrf_exempt
 def api_report_bookings(request):
     """Booking report: all bookings in date range."""
     if request.method != 'GET':
