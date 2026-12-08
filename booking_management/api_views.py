@@ -3702,6 +3702,19 @@ def api_send_thanks_msg_generic(request):
         return JsonResponse({'success': False, 'message': str(e)}, status=500)
 
 
+def company_has_whatsapp_setting(company):
+    """Return True if the company has an active WhatsAppSetting with credentials."""
+    if not company:
+        return False
+    from client_management.models import WhatsAppSetting
+    return WhatsAppSetting.objects.filter(
+        company=company,
+        is_deleted=False,
+    ).exclude(username__isnull=True).exclude(username='').exclude(
+        password__isnull=True
+    ).exclude(password='').exists()
+
+
 @csrf_exempt
 def api_reminder_list(request):
     """List scheduled reminder plans that are due or all active scheduled plans."""
@@ -3751,10 +3764,17 @@ def api_reminder_list(request):
 
     # Filter by user branch/company scope
     role = user.profile.role.name if (user.profile and user.profile.role) else None
-    if role == 'BRANCH_ADMIN' and hasattr(user, 'managed_branch'):
+    user_company = None
+    if role == 'BRANCH_ADMIN' and hasattr(user, 'managed_branch') and user.managed_branch:
         plans = plans.filter(branch=user.managed_branch)
+        user_company = user.managed_branch.company
     elif role == 'COMPANY_ADMIN' and user.profile.company:
         plans = plans.filter(branch__company=user.profile.company)
+        user_company = user.profile.company
+    elif hasattr(user, 'profile') and user.profile and user.profile.company:
+        user_company = user.profile.company
+
+    has_whatsapp_setting = company_has_whatsapp_setting(user_company)
 
     search_query = request.GET.get('search', '').strip()
     if search_query:
@@ -3978,6 +3998,7 @@ def api_reminder_list(request):
         'success': True,
         'plans': plans_data,
         'selected_date': str(selected_date) if selected_date else "",
+        'has_whatsapp_setting': has_whatsapp_setting,
     })
 
 
@@ -4018,6 +4039,9 @@ def api_send_reminder(request):
             return JsonResponse({'success': True, 'message': 'Marked as sent'})
 
         sent_count = 0
+        sent_plan_ids = []
+        failed_plan_ids = []
+        pending_dispatches = []
 
         for p_id in plan_ids:
             try:
@@ -4170,20 +4194,7 @@ def api_send_reminder(request):
                 tmpl_values = [customer_name, vehicle_no, formatted_smoke_due_date, branch_name]
                 message = f"Hi {customer_name}, Your vehicle {vehicle_no}'s Smoke Test is due for renewal on {formatted_smoke_due_date}. Please visit {branch_name} to renew it before the due date."
             elif is_wheel:
-                # Always force 'wheelalignment' template for wheel alignment/balancing services.
-                # DB stores 'servicereminder' as default — never use that for wheel services.
                 tmpl_name = 'wheelalignment'
-                # wheelalignment Wawy template: {{1}}=customer_name, {{2}}=vehicle_no, {{3}}=next_alignment_km, {{4}}=branch_name
-                branch_name = ''
-                if plan and plan.branch and plan.branch.name:
-                    branch_name = plan.branch.name.strip()
-                elif invoice and invoice.branch and invoice.branch.name:
-                    branch_name = invoice.branch.name.strip()
-                elif invoice and invoice.company and invoice.company.company_name:
-                    branch_name = invoice.company.company_name.strip()
-                if not branch_name:
-                    branch_name = 'Mobiz Auto Care Pro'
-                # Resolve next alignment KM from invoice service_detail or vehicle
                 next_alignment_km = 'N/A'
                 if invoice:
                     for _item in invoice.items.all():
@@ -4193,7 +4204,6 @@ def api_send_reminder(request):
                     if next_alignment_km == 'N/A' and invoice.vehicle and invoice.vehicle.next_alignment_km:
                         next_alignment_km = str(invoice.vehicle.next_alignment_km)
                 tmpl_values = [customer_name, vehicle_no, next_alignment_km, branch_name]
-
                 km_disp = f"{next_alignment_km} KM" if (next_alignment_km and str(next_alignment_km).upper() != 'N/A' and 'KM' not in str(next_alignment_km).upper()) else (next_alignment_km or 'N/A')
                 if km_disp != 'N/A':
                     message = f"Dear {customer_name}, your vehicle {vehicle_no} is due for Wheel Alignment at {km_disp}.\nVisit {branch_name} for a smooth ride."
@@ -4208,15 +4218,14 @@ def api_send_reminder(request):
             encoded_message = urllib.parse.quote(message)
             fallback_url = f"https://api.whatsapp.com/send?phone={cleaned_phone}&text={encoded_message}"
 
-            # Check if API is available
+            # Check if WhatsApp API is configured
             if not setting or not setting.username or not setting.password:
                 if len(plan_ids) == 1:
-                    # Return fallback prefill link directly
                     return JsonResponse({
                         'success': False,
                         'use_fallback': True,
                         'whatsapp_url': fallback_url,
-                        'plan_id': plan.id,
+                        'plan_id': str(plan.id),
                         'message': 'WhatsApp API not configured. Use manual sending.'
                     })
                 else:
@@ -4225,49 +4234,77 @@ def api_send_reminder(request):
                         'message': 'WhatsApp API is not configured. Send individually to use manual prefill.'
                     })
 
-            # Send via API
-            # Always use template API for official templates (wheel, oil, smoke, reminderservice)
-            use_template = True
+            if not cleaned_phone:
+                failed_plan_ids.append(str(plan.id))
+                continue
+
+            pending_dispatches.append({
+                'plan': plan,
+                'reminder': reminder,
+                'invoice': invoice,
+                'phone': cleaned_phone,
+                'tmpl_name': tmpl_name,
+                'tmpl_values': tmpl_values,
+                'setting': setting,
+                'fallback_url': fallback_url,
+            })
+
+        def _dispatch_one(job):
             try:
-                if use_template:
-                    send_whatsapp_template(
-                        to_number=cleaned_phone,
-                        template_name=tmpl_name,
-                        values=tmpl_values,
-                        setting=setting
-                    )
-                else:
-                    send_whatsapp_simple(
-                        to_number=cleaned_phone,
-                        message=message,
-                        setting=setting
-                    )
-            except Exception as api_err:
-                # If single send fails, try manual fallback
+                res = send_whatsapp_template(
+                    to_number=job['phone'],
+                    template_name=job['tmpl_name'],
+                    values=job['tmpl_values'],
+                    setting=job['setting'],
+                )
+                res_str = str(res or '')
+                ok = not (
+                    res_str.startswith(('ABORTED:', 'URLError:', 'Exception:'))
+                    or 'Template or Sender Not Found' in res_str
+                )
+                return job, ok, res_str
+            except Exception as exc:
+                return job, False, str(exc)
+
+        if len(pending_dispatches) > 1:
+            from concurrent.futures import ThreadPoolExecutor
+            with ThreadPoolExecutor(max_workers=5) as pool:
+                dispatch_results = list(pool.map(_dispatch_one, pending_dispatches))
+        else:
+            dispatch_results = [_dispatch_one(job) for job in pending_dispatches]
+
+        for job, ok, err_msg in dispatch_results:
+            plan = job['plan']
+            if not ok:
                 if len(plan_ids) == 1:
                     return JsonResponse({
                         'success': False,
                         'use_fallback': True,
-                        'whatsapp_url': fallback_url,
-                        'plan_id': plan.id,
-                        'message': f'API Error: {str(api_err)}. Switch to manual fallback.'
+                        'whatsapp_url': job['fallback_url'],
+                        'plan_id': str(plan.id),
+                        'message': f'API Error: {err_msg}. Switch to manual fallback.'
                     })
-                else:
-                    continue
+                failed_plan_ids.append(str(plan.id))
+                continue
 
-            # Mark sent
             plan.is_sent = True
             plan.save()
-
-            # Log sent reminder for reports/compatibility
-            if reminder:
+            if job['reminder']:
                 SentServiceReminder.objects.get_or_create(
-                    reminder=reminder,
-                    invoice=invoice
+                    reminder=job['reminder'],
+                    invoice=job['invoice'],
                 )
             sent_count += 1
+            sent_plan_ids.append(str(plan.id))
 
-        return JsonResponse({'success': True, 'sent_count': sent_count})
+        return JsonResponse({
+            'success': sent_count > 0 or (len(plan_ids) == 0),
+            'sent_count': sent_count,
+            'failed_count': len(failed_plan_ids),
+            'sent_plan_ids': sent_plan_ids,
+            'failed_plan_ids': failed_plan_ids,
+            'message': f'Sent {sent_count} reminder(s)' + (f', {len(failed_plan_ids)} failed' if failed_plan_ids else ''),
+        })
     except Exception as e:
         return JsonResponse({'success': False, 'message': str(e)}, status=500)
 

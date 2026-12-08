@@ -11829,10 +11829,16 @@ def api_insurance_reminders(request):
                 'branch_name': plan.branch.name if plan.branch else '',
             })
 
+        from booking_management.api_views import company_has_whatsapp_setting
+        user_company = getattr(getattr(user, 'profile', None), 'company', None)
+        if not user_company and getattr(user, 'managed_branch', None):
+            user_company = user.managed_branch.company
+
         return JsonResponse({
             'success': True,
             'reminders': plans_data,
             'total': len(plans_data),
+            'has_whatsapp_setting': company_has_whatsapp_setting(user_company),
         })
 
     except Exception as e:
