@@ -1,0 +1,411 @@
+{% extends 'base.html' %}
+
+{% block title %}Stock Movement Report - Mobiz Autocare Pro{% endblock %}
+{% block page_title %}Stock Movement Report{% endblock %}
+{% block breadcrumb_active %}Stock Movement Report{% endblock %}
+
+{% block content %}
+
+<style>
+    .smr-wrapper { display: flex; flex-direction: column; gap: 20px; }
+
+    .report-banner {
+        background: linear-gradient(135deg, #000080 0%, #1e3a8a 100%);
+        border-radius: 18px;
+        padding: 24px 28px;
+        color: #fff;
+        display: flex;
+        justify-content: space-between;
+        align-items: center;
+        flex-wrap: wrap;
+        gap: 16px;
+        box-shadow: 0 10px 24px rgba(0, 0, 128, 0.16);
+    }
+    .report-banner h2 { margin: 0; font-size: 1.6rem; font-weight: 800; }
+    .report-banner p { margin: 4px 0 0 0; font-size: 0.9rem; color: rgba(255, 255, 255, 0.85); }
+
+    .banner-actions { display: flex; gap: 10px; flex-wrap: wrap; }
+    .banner-btn {
+        display: inline-flex; align-items: center; gap: 7px;
+        padding: 9px 16px; border-radius: 10px; font-size: 0.86rem;
+        font-weight: 700; text-decoration: none; cursor: pointer; border: none;
+    }
+    .banner-btn-white { background: #fff; color: #000080; }
+    .banner-btn-white:hover { background: #f1f5f9; }
+    .banner-btn-outline {
+        background: rgba(255, 255, 255, 0.14); color: #fff;
+        border: 1px solid rgba(255, 255, 255, 0.35);
+    }
+    .banner-btn-outline:hover { background: rgba(255, 255, 255, 0.22); }
+
+    .metrics-grid {
+        display: grid;
+        grid-template-columns: repeat(auto-fit, minmax(190px, 1fr));
+        gap: 16px;
+    }
+    .metric-card {
+        background: #fff;
+        border: 1px solid #e2e8f0;
+        border-radius: 14px;
+        padding: 18px 20px;
+        box-shadow: 0 2px 10px rgba(15, 23, 42, 0.03);
+    }
+    .metric-label { font-size: 0.78rem; font-weight: 600; color: #64748b; text-transform: uppercase; letter-spacing: 0.03em; }
+    .metric-val { font-size: 1.45rem; font-weight: 800; color: #0f172a; margin-top: 6px; }
+    .metric-sub { font-size: 0.76rem; color: #64748b; margin-top: 4px; }
+
+    .filter-card {
+        background: #fff; border: 1px solid #e2e8f0; border-radius: 14px;
+        padding: 18px 20px;
+    }
+    .filter-grid {
+        display: grid;
+        grid-template-columns: repeat(auto-fit, minmax(165px, 1fr));
+        gap: 12px;
+        align-items: end;
+    }
+    .filter-field label {
+        display: block; font-size: 0.78rem; font-weight: 700; color: #334155; margin-bottom: 5px;
+    }
+    .filter-field input, .filter-field select {
+        width: 100%; height: 38px; padding: 6px 10px;
+        border: 1px solid #cbd5e1; border-radius: 8px; font-size: 0.86rem; background: #fff;
+        box-sizing: border-box;
+    }
+
+    .tabs-bar {
+        display: flex; align-items: center; justify-content: space-between;
+        flex-wrap: wrap; gap: 12px;
+        background: #fff; border: 1px solid #e2e8f0; border-radius: 14px;
+        padding: 10px 14px;
+    }
+    .tab-pills { display: flex; gap: 8px; }
+    .tab-pill {
+        padding: 8px 16px; border-radius: 9px; font-size: 0.86rem; font-weight: 700;
+        text-decoration: none; color: #475569; background: #f1f5f9;
+        display: inline-flex; align-items: center; gap: 6px;
+    }
+    .tab-pill.active { background: #000080; color: #fff; }
+
+    .table-card {
+        background: #fff; border: 1px solid #e2e8f0; border-radius: 14px; overflow: hidden;
+    }
+    .badge-in {
+        background: #dcfce7; color: #166534; padding: 3px 8px; border-radius: 6px;
+        font-size: 0.74rem; font-weight: 700; display: inline-block;
+    }
+    .badge-out {
+        background: #fee2e2; color: #991b1b; padding: 3px 8px; border-radius: 6px;
+        font-size: 0.74rem; font-weight: 700; display: inline-block;
+    }
+    .num-col { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
+
+    @media print {
+        .filter-card, .banner-actions, .tabs-bar, .pagination { display: none !important; }
+        .report-banner { background: #000080 !important; -webkit-print-color-adjust: exact; }
+    }
+</style>
+
+<div class="smr-wrapper">
+    <!-- Banner -->
+    <div class="report-banner">
+        <div>
+            <h2>Stock Movement Report</h2>
+            <p>
+                Period: <strong>{{ from_date }}</strong> to <strong>{{ to_date }}</strong>
+                {% if summary.is_branch_filtered %} • Branch-filtered movement view{% endif %}
+            </p>
+        </div>
+        <div class="banner-actions">
+            <a href="?from_date={{ from_date }}&to_date={{ to_date }}&company_id={{ company_id }}&branch_id={{ branch_id }}&group_id={{ group_id }}&item_type={{ item_type }}&movement_filter={{ movement_filter }}&search={{ search }}&tab={{ active_tab }}&stock_id={{ selected_stock_id }}&export=csv"
+               class="banner-btn banner-btn-white">
+                <i class="ph ph-file-csv"></i> Export CSV
+            </a>
+            <button type="button" onclick="window.print()" class="banner-btn banner-btn-outline">
+                <i class="ph ph-printer"></i> Print
+            </button>
+        </div>
+    </div>
+
+    <!-- Summary KPI Cards -->
+    <div class="metrics-grid">
+        {% if not summary.is_branch_filtered %}
+        <div class="metric-card">
+            <div class="metric-label">Opening Qty</div>
+            <div class="metric-val">{{ summary.total_opening_qty }}</div>
+            <div class="metric-sub">{{ summary.total_items }} items listed</div>
+        </div>
+        {% endif %}
+        <div class="metric-card">
+            <div class="metric-label">Total Stock In (+)</div>
+            <div class="metric-val" style="color: #16a34a;">+{{ summary.total_in_qty }}</div>
+            <div class="metric-sub">Purchase: {{ summary.total_purchase_in_qty }} • Other/Open: {{ summary.total_other_in_qty }}</div>
+        </div>
+        <div class="metric-card">
+            <div class="metric-label">Total Stock Out (-)</div>
+            <div class="metric-val" style="color: #dc2626;">-{{ summary.total_out_qty }}</div>
+            <div class="metric-sub">Sales/Use: {{ summary.total_sales_out_qty }} • Adjust: {{ summary.total_other_out_qty }}</div>
+        </div>
+        {% if not summary.is_branch_filtered %}
+        <div class="metric-card">
+            <div class="metric-label">Closing Qty</div>
+            <div class="metric-val" style="color: #000080;">{{ summary.total_closing_qty }}</div>
+            <div class="metric-sub">Moved items: {{ summary.moved_items }}</div>
+        </div>
+        <div class="metric-card">
+            <div class="metric-label">Closing Stock Value</div>
+            <div class="metric-val" style="color: #000080;">{{ summary.total_closing_value|floatformat:2 }}</div>
+            <div class="metric-sub">{{ summary.total_transactions }} movement entries</div>
+        </div>
+        {% else %}
+        <div class="metric-card">
+            <div class="metric-label">Net Branch Movement</div>
+            <div class="metric-val" style="color: #000080;">{{ summary.total_net_change }}</div>
+            <div class="metric-sub">{{ summary.total_transactions }} movement entries</div>
+        </div>
+        {% endif %}
+    </div>
+
+    <!-- Filter Bar -->
+    <form method="GET" class="filter-card">
+        <input type="hidden" name="tab" value="{{ active_tab }}">
+        <div class="filter-grid">
+            <div class="filter-field">
+                <label>From Date</label>
+                <input type="date" name="from_date" value="{{ from_date }}">
+            </div>
+            <div class="filter-field">
+                <label>To Date</label>
+                <input type="date" name="to_date" value="{{ to_date }}">
+            </div>
+            {% if companies %}
+            <div class="filter-field">
+                <label>Company</label>
+                <select name="company_id">
+                    <option value="">All Companies</option>
+                    {% for c in companies %}
+                    <option value="{{ c.id }}" {% if company_id == c.id|stringformat:'s' %}selected{% endif %}>{{ c.company_name }}</option>
+                    {% endfor %}
+                </select>
+            </div>
+            {% endif %}
+            {% if not fixed_branch and branches %}
+            <div class="filter-field">
+                <label>Branch (Movements)</label>
+                <select name="branch_id">
+                    <option value="">All Branches</option>
+                    {% for b in branches %}
+                    <option value="{{ b.id }}" {% if branch_id == b.id|stringformat:'s' %}selected{% endif %}>{{ b.name }}</option>
+                    {% endfor %}
+                </select>
+            </div>
+            {% endif %}
+            <div class="filter-field">
+                <label>Category</label>
+                <select name="group_id">
+                    <option value="">All Categories</option>
+                    {% for g in groups %}
+                    <option value="{{ g.id }}" {% if group_id == g.id|stringformat:'s' %}selected{% endif %}>{{ g.name }}</option>
+                    {% endfor %}
+                </select>
+            </div>
+            <div class="filter-field">
+                <label>Item Type</label>
+                <select name="item_type">
+                    <option value="all" {% if item_type == 'all' %}selected{% endif %}>All Types</option>
+                    <option value="trading" {% if item_type == 'trading' %}selected{% endif %}>Trading</option>
+                    <option value="operational" {% if item_type == 'operational' %}selected{% endif %}>Operational</option>
+                </select>
+            </div>
+            <div class="filter-field">
+                <label>Movement Filter</label>
+                <select name="movement_filter">
+                    <option value="all" {% if movement_filter == 'all' %}selected{% endif %}>All Items</option>
+                    <option value="moved" {% if movement_filter == 'moved' %}selected{% endif %}>Moved in Period</option>
+                    <option value="in" {% if movement_filter == 'in' %}selected{% endif %}>Stock In Only</option>
+                    <option value="out" {% if movement_filter == 'out' %}selected{% endif %}>Stock Out Only</option>
+                </select>
+            </div>
+            <div class="filter-field">
+                <label>Search</label>
+                <input type="text" name="search" value="{{ search }}" placeholder="Item name / code / brand">
+            </div>
+            <div style="display: flex; gap: 8px;">
+                <button type="submit" class="btn-primary" style="height: 38px; padding: 0 18px; border-radius: 8px;">Apply</button>
+                <a href="{% url 'stock_movement_report' %}" class="btn-secondary" style="height: 38px; display:inline-flex; align-items:center; padding: 0 14px; border-radius: 8px;">Reset</a>
+            </div>
+        </div>
+    </form>
+
+    <!-- View Tabs -->
+    <div class="tabs-bar">
+        <div class="tab-pills">
+            <a href="?from_date={{ from_date }}&to_date={{ to_date }}&company_id={{ company_id }}&branch_id={{ branch_id }}&group_id={{ group_id }}&item_type={{ item_type }}&movement_filter={{ movement_filter }}&search={{ search }}&tab=summary"
+               class="tab-pill {% if active_tab == 'summary' %}active{% endif %}">
+                <i class="ph ph-table"></i> Item-wise Summary ({{ summary.total_items }})
+            </a>
+            <a href="?from_date={{ from_date }}&to_date={{ to_date }}&company_id={{ company_id }}&branch_id={{ branch_id }}&group_id={{ group_id }}&item_type={{ item_type }}&movement_filter={{ movement_filter }}&search={{ search }}&tab=ledger"
+               class="tab-pill {% if active_tab == 'ledger' %}active{% endif %}">
+                <i class="ph ph-arrows-left-right"></i> Movement Ledger ({{ summary.total_transactions }})
+            </a>
+        </div>
+        {% if active_tab == 'ledger' and selected_stock_id %}
+        <a href="?from_date={{ from_date }}&to_date={{ to_date }}&company_id={{ company_id }}&branch_id={{ branch_id }}&group_id={{ group_id }}&item_type={{ item_type }}&movement_filter={{ movement_filter }}&search={{ search }}&tab=ledger"
+           style="font-size: 0.82rem; font-weight: 700; color: #000080; text-decoration: none;">
+            <i class="ph ph-x-circle"></i> Show All Items in Ledger
+        </a>
+        {% endif %}
+    </div>
+
+    {% if active_tab == 'summary' %}
+    <!-- Item-wise Summary Table -->
+    <div class="table-card" style="overflow-x: auto;">
+        <table class="premium-table">
+            <thead>
+                <tr>
+                    <th>#</th>
+                    <th>Item Name</th>
+                    <th>Category</th>
+                    <th>Unit</th>
+                    {% if not summary.is_branch_filtered %}
+                    <th class="num-col">Opening</th>
+                    {% endif %}
+                    <th class="num-col">Purchase In (+)</th>
+                    <th class="num-col">Open/Adj In (+)</th>
+                    <th class="num-col">Sales/Use Out (-)</th>
+                    <th class="num-col">Adj/Dmg Out (-)</th>
+                    {% if not summary.is_branch_filtered %}
+                    <th class="num-col">Closing</th>
+                    <th class="num-col">Closing Value</th>
+                    {% else %}
+                    <th class="num-col">Net Change</th>
+                    <th class="num-col">Co. Stock</th>
+                    {% endif %}
+                    <th style="text-align:right;">Ledger</th>
+                </tr>
+            </thead>
+            <tbody>
+                {% for r in page_obj %}
+                <tr>
+                    <td style="color:#94a3b8;">{{ forloop.counter }}</td>
+                    <td>
+                        <div style="font-weight:700; color:#0f172a;">{{ r.item_name }}</div>
+                        {% if r.product_code %}<div style="font-size:0.75rem; color:#64748b;">{{ r.product_code }}</div>{% endif %}
+                    </td>
+                    <td>{{ r.group_name }}</td>
+                    <td>{{ r.unit }}</td>
+                    {% if not summary.is_branch_filtered %}
+                    <td class="num-col" style="font-weight:700;">{{ r.opening_qty }}</td>
+                    {% endif %}
+                    <td class="num-col" style="color:#16a34a; font-weight:600;">+{{ r.purchase_in_qty }}</td>
+                    <td class="num-col" style="color:#15803d;">+{{ r.other_in_qty }}</td>
+                    <td class="num-col" style="color:#dc2626; font-weight:600;">-{{ r.sales_out_qty }}</td>
+                    <td class="num-col" style="color:#b91c1c;">-{{ r.other_out_qty }}</td>
+                    {% if not summary.is_branch_filtered %}
+                    <td class="num-col" style="font-weight:800; color:#000080;">{{ r.closing_qty }}</td>
+                    <td class="num-col" style="font-weight:700;">{{ r.closing_value|floatformat:2 }}</td>
+                    {% else %}
+                    <td class="num-col" style="font-weight:800; color:#000080;">{{ r.net_change }}</td>
+                    <td class="num-col" style="color:#475569;">{{ r.current_qty }}</td>
+                    {% endif %}
+                    <td style="text-align:right;">
+                        <a href="?from_date={{ from_date }}&to_date={{ to_date }}&company_id={{ company_id }}&branch_id={{ branch_id }}&group_id={{ group_id }}&item_type={{ item_type }}&movement_filter={{ movement_filter }}&search={{ search }}&tab=ledger&stock_id={{ r.stock_id }}"
+                           class="action-btn" title="View Movements" style="background:#eff6ff; color:#000080; padding:4px 10px; border-radius:6px; font-size:0.78rem; font-weight:700; text-decoration:none;">
+                            History
+                        </a>
+                    </td>
+                </tr>
+                {% empty %}
+                <tr>
+                    <td colspan="12" style="text-align:center; padding:40px; color:#94a3b8;">
+                        No stock items found for the selected filters.
+                    </td>
+                </tr>
+                {% endfor %}
+            </tbody>
+        </table>
+    </div>
+
+    {% if page_obj.paginator.num_pages > 1 %}
+    <div class="pagination">
+        {% if page_obj.has_previous %}
+        <a href="?from_date={{ from_date }}&to_date={{ to_date }}&company_id={{ company_id }}&branch_id={{ branch_id }}&group_id={{ group_id }}&item_type={{ item_type }}&movement_filter={{ movement_filter }}&search={{ search }}&tab=summary&page={{ page_obj.previous_page_number }}" class="page-link">Previous</a>
+        {% endif %}
+        <span>Page {{ page_obj.number }} of {{ page_obj.paginator.num_pages }}</span>
+        {% if page_obj.has_next %}
+        <a href="?from_date={{ from_date }}&to_date={{ to_date }}&company_id={{ company_id }}&branch_id={{ branch_id }}&group_id={{ group_id }}&item_type={{ item_type }}&movement_filter={{ movement_filter }}&search={{ search }}&tab=summary&page={{ page_obj.next_page_number }}" class="page-link">Next</a>
+        {% endif %}
+    </div>
+    {% endif %}
+
+    {% else %}
+    <!-- Detailed Movement Ledger Table -->
+    <div class="table-card" style="overflow-x: auto;">
+        <table class="premium-table">
+            <thead>
+                <tr>
+                    <th>#</th>
+                    <th>Date</th>
+                    <th>Item Name</th>
+                    <th>Type</th>
+                    <th>Source / Reason</th>
+                    <th>Reference</th>
+                    <th>Party / User</th>
+                    <th>Branch</th>
+                    <th class="num-col">Qty</th>
+                    <th class="num-col">Rate</th>
+                    <th class="num-col">Amount</th>
+                </tr>
+            </thead>
+            <tbody>
+                {% for lr in ledger_page_obj %}
+                <tr>
+                    <td style="color:#94a3b8;">{{ forloop.counter }}</td>
+                    <td style="white-space:nowrap; font-weight:600;">{{ lr.date }}</td>
+                    <td>
+                        <div style="font-weight:700; color:#0f172a;">{{ lr.item_name }}</div>
+                        <div style="font-size:0.75rem; color:#64748b;">{{ lr.category }}</div>
+                    </td>
+                    <td>
+                        {% if lr.direction == 'IN' %}
+                        <span class="badge-in">+ IN</span>
+                        {% else %}
+                        <span class="badge-out">- OUT</span>
+                        {% endif %}
+                    </td>
+                    <td style="font-weight:600;">{{ lr.source }}</td>
+                    <td style="color:#475569; font-size:0.84rem;">{{ lr.reference }}</td>
+                    <td>{{ lr.party }}</td>
+                    <td>{{ lr.branch_name }}</td>
+                    <td class="num-col" style="font-weight:800; color:{% if lr.direction == 'IN' %}#16a34a{% else %}#dc2626{% endif %};">
+                        {% if lr.direction == 'IN' %}+{% else %}-{% endif %}{{ lr.qty }} {{ lr.unit }}
+                    </td>
+                    <td class="num-col">{{ lr.rate|floatformat:2 }}</td>
+                    <td class="num-col" style="font-weight:700;">{{ lr.amount|floatformat:2 }}</td>
+                </tr>
+                {% empty %}
+                <tr>
+                    <td colspan="11" style="text-align:center; padding:40px; color:#94a3b8;">
+                        No stock movements recorded in this period.
+                    </td>
+                </tr>
+                {% endfor %}
+            </tbody>
+        </table>
+    </div>
+
+    {% if ledger_page_obj.paginator.num_pages > 1 %}
+    <div class="pagination">
+        {% if ledger_page_obj.has_previous %}
+        <a href="?from_date={{ from_date }}&to_date={{ to_date }}&company_id={{ company_id }}&branch_id={{ branch_id }}&group_id={{ group_id }}&item_type={{ item_type }}&movement_filter={{ movement_filter }}&search={{ search }}&tab=ledger&stock_id={{ selected_stock_id }}&ledger_page={{ ledger_page_obj.previous_page_number }}" class="page-link">Previous</a>
+        {% endif %}
+        <span>Page {{ ledger_page_obj.number }} of {{ ledger_page_obj.paginator.num_pages }}</span>
+        {% if ledger_page_obj.has_next %}
+        <a href="?from_date={{ from_date }}&to_date={{ to_date }}&company_id={{ company_id }}&branch_id={{ branch_id }}&group_id={{ group_id }}&item_type={{ item_type }}&movement_filter={{ movement_filter }}&search={{ search }}&tab=ledger&stock_id={{ selected_stock_id }}&ledger_page={{ ledger_page_obj.next_page_number }}" class="page-link">Next</a>
+        {% endif %}
+    </div>
+    {% endif %}
+    {% endif %}
+</div>
+
+{% endblock %}
