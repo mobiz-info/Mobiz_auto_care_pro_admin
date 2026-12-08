@@ -932,7 +932,9 @@ def api_get_services(request):
 
         eff_es = getattr(vehicle, 'emission_standard', None) or (vehicle.vehicle_type_model.emission_standard if (vehicle and vehicle.vehicle_type_model) else None)
         from .models import WhatsAppSetting
-        whatsapp_setting = WhatsAppSetting.objects.filter(company=company).first() if company else None
+        from booking_management.api_views import company_has_whatsapp_setting
+        has_whatsapp_setting = company_has_whatsapp_setting(company)
+        whatsapp_setting = WhatsAppSetting.objects.filter(company=company, is_deleted=False).first() if company else None
         whatsapp_invoice_enabled = bool(
             whatsapp_setting
             and whatsapp_setting.is_official_api
@@ -941,6 +943,7 @@ def api_get_services(request):
         )
         effective_branch = customer.branch if (customer and customer.branch) else branch
         branch_customisation = getattr(effective_branch, 'invoice_customisation', None) if effective_branch else None
+        send_invoice_via_whatsapp = bool(branch_customisation.send_invoice_via_whatsapp) if branch_customisation else False
         oil_change_odometer_required = branch_customisation.oil_change_odometer_required if branch_customisation else True
         oil_change_reminder_required = branch_customisation.oil_change_reminder_required if branch_customisation else True
 
@@ -957,6 +960,8 @@ def api_get_services(request):
             'current_odometer_km': getattr(vehicle, 'current_odometer_km', None) or 0 if vehicle else 0,
             'emission_standard': eff_es.name if eff_es else '',
             'enabled_categories': enabled_category_slugs,  # ← branch-level category filter
+            'has_whatsapp_setting': has_whatsapp_setting,
+            'send_invoice_via_whatsapp': send_invoice_via_whatsapp,
             'whatsapp_invoice_enabled': whatsapp_invoice_enabled,
             'oil_change_odometer_required': oil_change_odometer_required,
             'oil_change_reminder_required': oil_change_reminder_required,
@@ -1974,15 +1979,20 @@ def api_create_invoice(request):
         customisation_wa_enabled = customisation.send_invoice_via_whatsapp if customisation else False
 
         whatsapp_triggered = False
-        from client_management.models import WhatsAppSetting
+        from booking_management.api_views import company_has_whatsapp_setting
         whatsapp_company = (invoice.branch.company if invoice.branch_id else None) or (invoice.customer.company if invoice.customer_id else None)
-        whatsapp_setting_enabled = WhatsAppSetting.objects.filter(
-            company=whatsapp_company,
-            is_deleted=False,
-        ).exclude(username='').exclude(password='').exists() if whatsapp_company else False
+        whatsapp_setting_enabled = company_has_whatsapp_setting(whatsapp_company)
 
-        # Only send if enabled in Customisation -> Invoice and WhatsApp settings exist
-        should_send_whatsapp = customisation_wa_enabled and bool(data.get('send_whatsapp', True))
+        # Obey explicit per-invoice toggle from app; fall back to branch customisation when omitted
+        if 'send_whatsapp' in data and data.get('send_whatsapp') is not None:
+            raw_send_wa = data.get('send_whatsapp')
+            if isinstance(raw_send_wa, str):
+                should_send_whatsapp = raw_send_wa.strip().lower() in ('true', '1', 'yes', 'on')
+            else:
+                should_send_whatsapp = bool(raw_send_wa)
+        else:
+            should_send_whatsapp = customisation_wa_enabled
+
         if should_send_whatsapp and whatsapp_setting_enabled:
             import threading
             base_url = request.build_absolute_uri('/')
