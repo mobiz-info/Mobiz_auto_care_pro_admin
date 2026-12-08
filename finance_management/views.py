@@ -5058,6 +5058,158 @@ def stock_report(request):
 
 
 @login_required
+def stock_movement_report(request):
+    """Stock Movement Report showing Opening, Stock In, Stock Out, Closing & Ledger."""
+    import csv
+    from datetime import date, datetime
+    from django.core.paginator import Paginator
+    from django.db.models import Q
+    from client_management.models import Client, Branch
+    from master.models import StockGroup, StockSubGroup
+    from .stock_movement import build_stock_movement_report_data
+
+    user = request.user
+    role = user.profile.role.name if (hasattr(user, 'profile') and user.profile.role) else None
+
+    company = None
+    fixed_branch = None
+    if role == 'COMPANY_ADMIN':
+        company = getattr(user.profile, 'company', None)
+    elif role == 'BRANCH_ADMIN':
+        if hasattr(user, 'managed_branch') and user.managed_branch:
+            fixed_branch = user.managed_branch
+            company = fixed_branch.company
+        elif hasattr(user, 'profile') and user.profile.company:
+            company = user.profile.company
+
+    today = date.today()
+    default_from = today.replace(day=1)
+
+    def _parse_web_date(raw_str, fallback_d):
+        if not raw_str:
+            return fallback_d
+        for fmt in ('%Y-%m-%d', '%d-%m-%Y'):
+            try:
+                return datetime.strptime(raw_str.strip(), fmt).date()
+            except ValueError:
+                continue
+        return fallback_d
+
+    from_date = _parse_web_date(request.GET.get('from_date', ''), default_from)
+    to_date = _parse_web_date(request.GET.get('to_date', ''), today)
+
+    company_id_param = request.GET.get('company_id', '').strip()
+    if user.is_superuser and company_id_param:
+        company = Client.objects.filter(id=company_id_param, is_deleted=False).first()
+
+    branch_id_param = request.GET.get('branch_id', '').strip()
+    selected_branch = fixed_branch
+    if not fixed_branch and branch_id_param:
+        selected_branch = Branch.objects.filter(id=branch_id_param, is_deleted=False).first()
+        if selected_branch and not company:
+            company = selected_branch.company
+
+    group_id = request.GET.get('group_id', '').strip()
+    sub_group_id = request.GET.get('sub_group_id', '').strip()
+    item_type = request.GET.get('item_type', 'all').strip().lower()
+    movement_filter = request.GET.get('movement_filter', 'all').strip().lower()
+    search = request.GET.get('search', '').strip()
+    active_tab = request.GET.get('tab', 'summary').strip().lower()
+    if active_tab not in ('summary', 'ledger'):
+        active_tab = 'summary'
+
+    selected_stock_id = request.GET.get('stock_id', '').strip()
+
+    report_data = build_stock_movement_report_data(
+        company=company,
+        branch=selected_branch,
+        from_date=from_date,
+        to_date=to_date,
+        group_id=group_id,
+        sub_group_id=sub_group_id,
+        item_type=item_type,
+        movement_filter=movement_filter,
+        search=search,
+    )
+
+    rows = report_data['rows']
+    ledger_rows = report_data['ledger_rows']
+    if selected_stock_id:
+        ledger_rows = [lr for lr in ledger_rows if lr['stock_id'] == selected_stock_id]
+
+    if request.GET.get('export') == 'csv':
+        response = HttpResponse(content_type='text/csv')
+        if active_tab == 'ledger':
+            response['Content-Disposition'] = f'attachment; filename="Stock_Movement_Ledger_{from_date}_{to_date}.csv"'
+            writer = csv.writer(response)
+            writer.writerow(['SL No', 'Date', 'Item Name', 'Code', 'Category', 'Direction', 'Source / Reason', 'Reference', 'Party / User', 'Branch', 'Qty', 'Unit', 'Rate', 'Amount'])
+            for idx, r in enumerate(ledger_rows, 1):
+                writer.writerow([
+                    idx, r['date'], r['item_name'], r['product_code'], r['category'],
+                    r['direction'], r['source'], r['reference'], r['party'],
+                    r['branch_name'], r['qty'], r['unit'], r['rate'], r['amount'],
+                ])
+        else:
+            response['Content-Disposition'] = f'attachment; filename="Stock_Movement_Summary_{from_date}_{to_date}.csv"'
+            writer = csv.writer(response)
+            writer.writerow([
+                'SL No', 'Item Name', 'Code', 'Brand', 'Category', 'Unit', 'Type',
+                'Opening Qty', 'Purchase In (+)', 'Other In (+)', 'Total In (+)',
+                'Sales/Usage Out (-)', 'Adjust/Damage Out (-)', 'Total Out (-)',
+                'Closing Qty', 'Closing Value'
+            ])
+            for idx, r in enumerate(rows, 1):
+                writer.writerow([
+                    idx, r['item_name'], r['product_code'], r['brand'], r['group_name'], r['unit'], r['usage_type'],
+                    r['opening_qty'], r['purchase_in_qty'], r['other_in_qty'], r['total_in_qty'],
+                    r['sales_out_qty'], r['other_out_qty'], r['total_out_qty'],
+                    r['closing_qty'], r['closing_value'],
+                ])
+        return response
+
+    summary_paginator = Paginator(rows, 25)
+    summary_page_obj = summary_paginator.get_page(request.GET.get('page'))
+
+    ledger_paginator = Paginator(ledger_rows, 30)
+    ledger_page_obj = ledger_paginator.get_page(request.GET.get('ledger_page'))
+
+    groups = StockGroup.objects.filter(is_deleted=False)
+    sub_groups = StockSubGroup.objects.filter(is_deleted=False)
+    branches = Branch.objects.filter(is_deleted=False)
+    if company:
+        groups = groups.filter(Q(company=company) | Q(company__isnull=True))
+        sub_groups = sub_groups.filter(Q(company=company) | Q(company__isnull=True))
+        branches = branches.filter(company=company)
+    groups = groups.order_by('name')
+    sub_groups = sub_groups.order_by('name')
+    branches = branches.order_by('name')
+    companies = Client.objects.filter(is_deleted=False).order_by('company_name') if user.is_superuser else []
+
+    return render(request, 'reports/stock_movement_report.html', {
+        'page_obj': summary_page_obj,
+        'ledger_page_obj': ledger_page_obj,
+        'summary': report_data['summary'],
+        'groups': groups,
+        'sub_groups': sub_groups,
+        'branches': branches,
+        'fixed_branch': fixed_branch,
+        'companies': companies,
+        'from_date': from_date.strftime('%Y-%m-%d'),
+        'to_date': to_date.strftime('%Y-%m-%d'),
+        'company_id': company_id_param,
+        'branch_id': str(selected_branch.id) if selected_branch else '',
+        'group_id': group_id,
+        'sub_group_id': sub_group_id,
+        'item_type': item_type,
+        'movement_filter': movement_filter,
+        'search': search,
+        'active_tab': active_tab,
+        'selected_stock_id': selected_stock_id,
+        'title': 'Stock Movement Report',
+    })
+
+
+@login_required
 def invoice_customisation_redirect(request):
     """Redirect to the first branch invoice customisation page."""
     role = getattr(getattr(request.user, 'profile', None), 'role', None)

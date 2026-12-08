@@ -622,10 +622,10 @@
     </div>
 
     {% if invoice.show_warranty_in_pdf %}
-    <!-- Warranty Details & Free Top-Up Schedule -->
+    <!-- Warranty Details & Reminder Schedule -->
     <div style="margin-top: 14px; border: 1px solid #cbd5e1; border-radius: 8px; overflow: hidden; page-break-inside: avoid;">
         <div style="background-color: #1e3a8a; color: #ffffff; padding: 6px 10px; font-weight: 700; font-size: 9pt; letter-spacing: 0.5px; text-transform: uppercase;">
-            Warranty Details & Free Top-Up Schedule
+            Warranty Details & Reminder Schedule
         </div>
         <div style="padding: 10px; background-color: #f8fafc;">
             <!-- Warranty Details -->
@@ -648,23 +648,23 @@
                 {% endfor %}
             </div>
 
-            <!-- Free Top-Up Schedule -->
+            <!-- Reminder Schedule -->
             <div>
                 <h5 style="margin: 0 0 4px 0; color: #1e3a8a; font-size: 8.5pt; font-weight: 700; border-bottom: 1px dashed #cbd5e1; padding-bottom: 2px; text-transform: uppercase;">
-                    Free Top-Up Schedule
+                    Reminder Schedule
                 </h5>
                 {% if invoice.reminder_plans.all %}
                     <table style="width: 100%; border-collapse: collapse; margin-top: 3px; font-size: 8pt;">
                         <thead>
                             <tr style="background-color: #e2e8f0; color: #1e293b;">
-                                <th style="padding: 3px 6px; text-align: left; width: 40%;">Top-Up No</th>
+                                <th style="padding: 3px 6px; text-align: left; width: 40%;">Reminder No</th>
                                 <th style="padding: 3px 6px; text-align: left; width: 60%;">Scheduled Date</th>
                             </tr>
                         </thead>
                         <tbody>
                             {% for plan in invoice.reminder_plans.all %}
                             <tr style="border-bottom: 1px solid #e2e8f0;">
-                                <td style="padding: 3px 6px; font-weight: 600;">Free Top-Up #{{ plan.reminder_no }}</td>
+                                <td style="padding: 3px 6px; font-weight: 600;">Reminder #{{ plan.reminder_no }}</td>
                                 <td style="padding: 3px 6px; font-weight: 600; color: #1e3a8a;">{{ plan.scheduled_date|date:"d M Y" }}</td>
                             </tr>
                             {% endfor %}
@@ -672,7 +672,7 @@
                     </table>
                 {% else %}
                     <div style="font-size: 8pt; color: #64748b; font-style: italic; margin-top: 2px;">
-                        Free top-up inspections scheduled periodically per service terms.
+                        Service reminders scheduled periodically per service terms.
                     </div>
                 {% endif %}
             </div>

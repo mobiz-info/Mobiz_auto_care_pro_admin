@@ -224,6 +224,7 @@
             <thead>
                 <tr>
                     <th>#</th>
+                    <th>Date</th>
                     <th>Product Code</th>
                     <th>Part / Alt No</th>
                     <th>Product Name & Brand</th>
@@ -244,6 +245,10 @@
                 {% for stock in page_obj %}
                 <tr>
                     <td style="color:#94a3b8;">{{ forloop.counter }}</td>
+
+                    <td style="white-space:nowrap; font-size:0.84rem; color:#475569; font-weight:600;">
+                        {{ stock.date_added|date:"d M Y"|default:"-" }}
+                    </td>
 
                     <td>
                         {% if stock.product_code %}
@@ -388,7 +393,7 @@
                 </tr>
                 {% empty %}
                 <tr>
-                    <td colspan="15" style="text-align:center; padding: 40px; color:#94a3b8;">
+                    <td colspan="16" style="text-align:center; padding: 40px; color:#94a3b8;">
                         <i class="ph ph-package" style="font-size:2.2rem; color:#cbd5e1; display:block; margin-bottom:8px;"></i>
                         No stock items found. Click "Add Stock" or "Import Excel" to get started.
                     </td>
@@ -460,6 +465,17 @@
             </div>
             {% endif %}
 
+            <!-- Stock / Opening Date -->
+            <div style="margin-bottom: 18px;">
+                <label style="display: block; font-weight: 600; font-size: 0.85rem; color: #334155; margin-bottom: 6px;">
+                    Stock / Opening Date
+                </label>
+                <input type="date" name="stock_date" value="{{ today_date }}" style="width: 100%; padding: 10px 14px; border: 1px solid #cbd5e1; border-radius: 8px; font-size: 0.9rem; background: white; outline: none; box-sizing: border-box;">
+                <div style="font-size: 0.74rem; color: #64748b; margin-top: 4px;">
+                    Applied to all imported rows unless overridden by a <strong>Stock Date</strong> column in the Excel sheet.
+                </div>
+            </div>
+
             <!-- File Upload -->
             <div style="margin-bottom: 20px;">
                 <label style="display: block; font-weight: 600; font-size: 0.85rem; color: #334155; margin-bottom: 6px;">
@@ -467,7 +483,7 @@
                 </label>
                 <input type="file" name="excel_file" accept=".xlsx, .xls" required style="width: 100%; padding: 14px; border: 2px dashed #cbd5e1; border-radius: 10px; font-size: 0.88rem; background: #f8fafc; cursor: pointer; box-sizing: border-box;">
                 <div style="font-size: 0.75rem; color: #64748b; margin-top: 6px;">
-                    Fields: Product Code, Spare Part No, Alternate No, Category, Sub Category, Brand, Product Name, Country of Origin, Supplier Name, Stock Count, Unit, Purchase Rate, Selling Rate, Tax %, Trading Item (Yes/No), Operational Item (Yes/No).
+                    Fields: Product Code, Spare Part No, Alternate No, Category, Sub Category, Brand, Product Name, Country of Origin, Supplier Name, Stock Count, Unit, Purchase Rate, Selling Rate, Tax %, Trading Item (Yes/No), Operational Item (Yes/No), Stock Date (YYYY-MM-DD).
                 </div>
             </div>
 

@@ -51,6 +51,7 @@ urlpatterns = [
     path('reports/outstanding-report/pdf/', views.outstanding_report_pdf, name='outstanding_report_pdf'),
     path('reports/stock-report/', views.stock_report, name='stock_report'),
     path('stock-report/', views.stock_report),
+    path('reports/stock-movement-report/', views.stock_movement_report, name='stock_movement_report'),
     path('reports/credit-note-report/', views.credit_note_report, name='credit_note_report'),
     path('credit-note-report/', views.credit_note_report),
     path('api/reports/credit-note-report/', views.api_credit_note_report, name='api_credit_note_report'),

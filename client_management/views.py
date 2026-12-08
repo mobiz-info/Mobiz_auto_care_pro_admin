@@ -3968,6 +3968,64 @@ def company_whatsapp_deploy(request):
     return redirect('whatsapp_settings')
 
 
+def _parse_stock_datetime(raw_val, fallback_dt=None):
+    """Parse an Excel cell or date string into a timezone-aware UTC midnight datetime."""
+    from datetime import datetime, date, timezone as dt_timezone
+    if raw_val is None or raw_val == "":
+        return fallback_dt
+
+    parsed_date = None
+    if isinstance(raw_val, datetime):
+        parsed_date = raw_val.date()
+    elif isinstance(raw_val, date):
+        parsed_date = raw_val
+    else:
+        s = str(raw_val).strip()
+        if not s:
+            return fallback_dt
+        for fmt in ('%Y-%m-%d', '%d-%m-%Y', '%d/%m/%Y', '%Y/%m/%d', '%d %b %Y', '%d-%b-%Y', '%d %B %Y'):
+            try:
+                parsed_date = datetime.strptime(s, fmt).date()
+                break
+            except ValueError:
+                continue
+
+    if parsed_date is None:
+        return fallback_dt
+    return datetime(parsed_date.year, parsed_date.month, parsed_date.day, 0, 0, 0, tzinfo=dt_timezone.utc)
+
+
+def _apply_stock_date_and_tx(stock, user, prev_qty, new_qty, chosen_dt=None, is_create=False, reason='opening_stock', notes=''):
+    """Apply custom stock date_added/date_updated and log opening/adjustment StockTransaction."""
+    from decimal import Decimal
+    prev_d = Decimal(prev_qty or 0)
+    new_d = Decimal(new_qty or 0)
+    delta = new_d - prev_d
+
+    if chosen_dt:
+        if is_create:
+            Stock.objects.filter(id=stock.id).update(date_added=chosen_dt, date_updated=chosen_dt)
+        else:
+            Stock.objects.filter(id=stock.id).update(date_added=chosen_dt, date_updated=chosen_dt)
+
+    if delta != 0:
+        tx = StockTransaction.objects.create(
+            auto_id=get_auto_id(StockTransaction),
+            creator=user,
+            company=stock.company,
+            stock=stock,
+            transaction_type=StockTransaction.TYPE_IN if delta > 0 else StockTransaction.TYPE_OUT,
+            quantity=abs(delta),
+            unit_cost=stock.purchase_rate or Decimal('0.00'),
+            reason=reason,
+            notes=notes,
+            previous_quantity=prev_d,
+            new_quantity=new_d,
+        )
+        if chosen_dt:
+            StockTransaction.objects.filter(id=tx.id).update(date_added=chosen_dt, date_updated=chosen_dt)
+
+
 @login_required
 def stock_sample_excel(request):
     import io
@@ -3994,7 +4052,8 @@ def stock_sample_excel(request):
         "Selling Rate *",
         "Tax %",
         "Trading Item (Yes/No)",
-        "Operational Item (Yes/No)"
+        "Operational Item (Yes/No)",
+        "Stock Date (YYYY-MM-DD)"
     ]
     ws.append(headers)
 
@@ -4025,7 +4084,8 @@ def stock_sample_excel(request):
             75.00,
             5.00,
             "Yes",
-            "Yes"
+            "Yes",
+            "2026-12-01"
         ],
         [
             "PRD-102",
@@ -4043,7 +4103,8 @@ def stock_sample_excel(request):
             32.00,
             5.00,
             "Yes",
-            "No"
+            "No",
+            "2026-12-01"
         ],
         [
             "PRD-103",
@@ -4061,7 +4122,8 @@ def stock_sample_excel(request):
             10.00,
             5.00,
             "No",
-            "Yes"
+            "Yes",
+            ""
         ]
     ]
 
@@ -4164,6 +4226,9 @@ def stock_import_excel(request):
         idx_tax = find_idx("tax %", "tax", "vat %", "vat", "gst")
         idx_trading = find_idx("trading item", "trading")
         idx_operational = find_idx("operational item", "operational")
+        idx_date = find_idx("stock date", "opening date", "date")
+
+        modal_stock_dt = _parse_stock_datetime(request.POST.get('stock_date', '').strip())
 
         if idx_name == -1:
             idx_name = 4 if len(h_clean) > 4 else 2
@@ -4307,6 +4372,7 @@ def stock_import_excel(request):
                 stock = Stock.objects.filter(company=company, item_name__iexact=item_name, is_deleted=False).first()
 
             if stock:
+                prev_qty = stock.quantity or Decimal('0.00')
                 # Update existing
                 if product_code:
                     stock.product_code = product_code
@@ -4340,6 +4406,15 @@ def stock_import_excel(request):
                 stock.is_operational = is_operational_val
                 stock.updater = request.user
                 stock.save()
+                row_dt = _parse_stock_datetime(
+                    row[idx_date] if (idx_date != -1 and idx_date < len(row)) else None,
+                    fallback_dt=modal_stock_dt,
+                )
+                _apply_stock_date_and_tx(
+                    stock, request.user, prev_qty, qty_val,
+                    chosen_dt=row_dt, is_create=False,
+                    reason='opening_stock', notes='Excel bulk import update',
+                )
                 updated_count += 1
             else:
                 # Create new
@@ -4370,6 +4445,15 @@ def stock_import_excel(request):
                     expense_head=default_expense_head
                 )
                 stock.save()
+                row_dt = _parse_stock_datetime(
+                    row[idx_date] if (idx_date != -1 and idx_date < len(row)) else None,
+                    fallback_dt=modal_stock_dt,
+                )
+                _apply_stock_date_and_tx(
+                    stock, request.user, Decimal('0.00'), qty_val,
+                    chosen_dt=row_dt, is_create=True,
+                    reason='opening_stock', notes='Excel bulk import',
+                )
                 created_count += 1
 
         messages.success(request, f"Import complete: {created_count} added, {updated_count} updated ({skipped_count} skipped).")
@@ -4429,6 +4513,7 @@ def stock_list(request):
         'search': search,
         'selected_type': item_type,
         'companies': companies,
+        'today_date': now().date().strftime('%Y-%m-%d'),
         'title': 'Stock Item',
     })
 
@@ -4508,6 +4593,13 @@ def stock_create(request):
                 stock.company = form.cleaned_data.get('company')
 
             stock.save()
+            chosen_dt = _parse_stock_datetime(request.POST.get('stock_date', '').strip())
+            from decimal import Decimal
+            _apply_stock_date_and_tx(
+                stock, request.user, Decimal('0.00'), stock.quantity or Decimal('0.00'),
+                chosen_dt=chosen_dt, is_create=True,
+                reason='opening_stock', notes='Manual stock creation',
+            )
             messages.success(request, "Stock item created successfully")
             return redirect('stock_list')
         else:
@@ -4587,6 +4679,7 @@ def stock_create(request):
         'default_tax_rate': getattr(form, 'default_tax_rate', 0),
         'company_tax_map_json': json.dumps(company_tax_map) if request.user.is_superuser else '{}',
         'subgroups_json': json.dumps(subgroups_list),
+        'stock_date_value': request.POST.get('stock_date', '').strip() or now().date().strftime('%Y-%m-%d'),
     })
 
 
@@ -4602,6 +4695,8 @@ def stock_edit(request, id):
         company = request.user.profile.company
         stock = get_object_or_404(Stock, id=id, company=company, is_deleted=False)
 
+    from decimal import Decimal
+    prev_qty = stock.quantity or Decimal('0.00')
     form = StockForm(request.POST or None, instance=stock, request=request)
     if request.method == 'POST':
         if form.is_valid():
@@ -4610,6 +4705,13 @@ def stock_edit(request, id):
             if request.user.is_superuser and 'company' in form.cleaned_data:
                 s.company = form.cleaned_data.get('company')
             s.save()
+            chosen_dt = _parse_stock_datetime(request.POST.get('stock_date', '').strip())
+            _apply_stock_date_and_tx(
+                s, request.user, prev_qty, s.quantity or Decimal('0.00'),
+                chosen_dt=chosen_dt, is_create=False,
+                reason='audit_addition' if (s.quantity or 0) >= prev_qty else 'audit_reduction',
+                notes='Manual stock edit',
+            )
             messages.success(request, "Stock item updated successfully")
             return redirect('stock_list')
         else:
@@ -4692,6 +4794,7 @@ def stock_edit(request, id):
         'default_tax_rate': getattr(form, 'default_tax_rate', 0),
         'company_tax_map_json': json.dumps(company_tax_map) if request.user.is_superuser else '{}',
         'subgroups_json': json.dumps(subgroups_list),
+        'stock_date_value': request.POST.get('stock_date', '').strip() or (stock.date_added.strftime('%Y-%m-%d') if stock.date_added else now().date().strftime('%Y-%m-%d')),
     })
 
 
