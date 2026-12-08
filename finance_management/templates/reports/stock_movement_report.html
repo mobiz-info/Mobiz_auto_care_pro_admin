@@ -133,35 +133,35 @@
         <div class="metric-card">
             <div class="metric-label">Opening Qty</div>
             <div class="metric-val">{{ summary.total_opening_qty }}</div>
-            <div class="metric-sub">{{ summary.total_items }} items listed</div>
+            
         </div>
         {% endif %}
         <div class="metric-card">
             <div class="metric-label">Total Stock In (+)</div>
             <div class="metric-val" style="color: #16a34a;">+{{ summary.total_in_qty }}</div>
-            <div class="metric-sub">Purchase: {{ summary.total_purchase_in_qty }} • Other/Open: {{ summary.total_other_in_qty }}</div>
+            
         </div>
         <div class="metric-card">
             <div class="metric-label">Total Stock Out (-)</div>
             <div class="metric-val" style="color: #dc2626;">-{{ summary.total_out_qty }}</div>
-            <div class="metric-sub">Sales/Use: {{ summary.total_sales_out_qty }} • Adjust: {{ summary.total_other_out_qty }}</div>
+            
         </div>
         {% if not summary.is_branch_filtered %}
         <div class="metric-card">
             <div class="metric-label">Closing Qty</div>
             <div class="metric-val" style="color: #000080;">{{ summary.total_closing_qty }}</div>
-            <div class="metric-sub">Moved items: {{ summary.moved_items }}</div>
+            
         </div>
         <div class="metric-card">
             <div class="metric-label">Closing Stock Value</div>
             <div class="metric-val" style="color: #000080;">{{ summary.total_closing_value|floatformat:2 }}</div>
-            <div class="metric-sub">{{ summary.total_transactions }} movement entries</div>
+            
         </div>
         {% else %}
         <div class="metric-card">
             <div class="metric-label">Net Branch Movement</div>
             <div class="metric-val" style="color: #000080;">{{ summary.total_net_change }}</div>
-            <div class="metric-sub">{{ summary.total_transactions }} movement entries</div>
+           
         </div>
         {% endif %}
     </div>
