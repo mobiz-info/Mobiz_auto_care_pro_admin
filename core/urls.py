@@ -4,6 +4,7 @@ from . import views
 
 urlpatterns = [
     path('', views.DashboardView.as_view(), name='dashboard'),
+    path('api/wawy-balance/', views.wawy_balance_api, name='wawy_balance_api'),
     path('login/', views.custom_login, name='login'),
     path('logout/', auth_views.LogoutView.as_view(next_page='/login/'), name='logout'),
     path('change-password/', views.change_password, name='change_password'),

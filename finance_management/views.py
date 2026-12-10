@@ -5210,6 +5210,139 @@ def stock_movement_report(request):
 
 
 @login_required
+def whatsapp_conversation_report(request):
+    """Web Report showing WhatsApp Conversational Report & Wawy balance for configured companies."""
+    import csv
+    from datetime import date, datetime, timedelta
+    from django.core.paginator import Paginator
+    from client_management.models import Client, WhatsAppSetting
+    from client_management.wawy_service import (
+        WawyClientError,
+        fetch_wawy_balance,
+        fetch_wawy_conversation_report,
+        get_user_whatsapp_setting,
+    )
+
+    user = request.user
+    today = date.today()
+    default_from = today - timedelta(days=7)
+
+    def _parse_web_date(raw_str, fallback_d):
+        if not raw_str:
+            return fallback_d
+        for fmt in ('%Y-%m-%d', '%d-%m-%Y'):
+            try:
+                return datetime.strptime(raw_str.strip(), fmt).date()
+            except ValueError:
+                continue
+        return fallback_d
+
+    from_date = _parse_web_date(request.GET.get('from_date', ''), default_from)
+    to_date = _parse_web_date(request.GET.get('to_date', ''), today)
+    if from_date > to_date:
+        from_date, to_date = to_date, from_date
+
+    direction = request.GET.get('direction', 'all').strip().lower()
+    status_filter = request.GET.get('status', 'all').strip().lower()
+    search = request.GET.get('search', '').strip()
+    company_id_param = request.GET.get('company_id', '').strip()
+
+    companies = []
+    if user.is_superuser:
+        wa_company_ids = (
+            WhatsAppSetting.objects.filter(is_deleted=False)
+            .exclude(username__isnull=True)
+            .exclude(username='')
+            .exclude(password__isnull=True)
+            .exclude(password='')
+            .values_list('company_id', flat=True)
+        )
+        companies = list(Client.objects.filter(id__in=wa_company_ids, is_deleted=False).order_by('company_name'))
+        if not company_id_param and companies:
+            company_id_param = str(companies[0].id)
+
+    setting = get_user_whatsapp_setting(user, company_id=company_id_param or None)
+
+    rows = []
+    summary = {
+        'total_messages': 0,
+        'incoming_count': 0,
+        'outgoing_count': 0,
+        'delivered_count': 0,
+        'failed_count': 0,
+        'total_cost_usd': 0.0,
+        'exceeds_30_days': False,
+    }
+    wawy_balance = None
+    wawy_error = ''
+
+    if setting:
+        try:
+            report = fetch_wawy_conversation_report(setting, from_date, to_date)
+            rows = report['rows']
+            summary = report['summary']
+        except WawyClientError as exc:
+            wawy_error = str(exc)
+        except Exception as exc:
+            wawy_error = f'Unexpected error fetching Wawy report: {exc}'
+
+        try:
+            bal_res = fetch_wawy_balance(setting)
+            if bal_res.get('success'):
+                wawy_balance = bal_res
+        except Exception:
+            pass
+
+    # Local filters (direction, delivery status, search)
+    filtered_rows = rows
+    if direction in ('incoming', 'outgoing'):
+        filtered_rows = [r for r in filtered_rows if r['direction'].lower() == direction]
+    if status_filter in ('delivered', 'failed', 'read', 'received'):
+        filtered_rows = [r for r in filtered_rows if r['status'].lower() == status_filter]
+    if search:
+        q = search.lower()
+        filtered_rows = [
+            r for r in filtered_rows
+            if q in r['from_number'].lower()
+            or q in r['to_number'].lower()
+            or q in r['message'].lower()
+        ]
+
+    if request.GET.get('export') == 'csv':
+        response = HttpResponse(content_type='text/csv')
+        response['Content-Disposition'] = f'attachment; filename="WhatsApp_Conversation_Report_{from_date}_{to_date}.csv"'
+        writer = csv.writer(response)
+        writer.writerow(['SL No', 'Time of Sending', 'Direction', 'From Number', 'To Number', 'Message', 'Rate (USD)', 'Status'])
+        for idx, r in enumerate(filtered_rows, 1):
+            writer.writerow([
+                idx, r['sent_at'], r['direction'], r['from_number'], r['to_number'],
+                r['message'], r['rate_usd_display'], r['status'],
+            ])
+        return response
+
+    paginator = Paginator(filtered_rows, 25)
+    page_obj = paginator.get_page(request.GET.get('page'))
+
+    return render(request, 'reports/whatsapp_conversation_report.html', {
+        'has_whatsapp_setting': bool(setting),
+        'wawy_username': setting.username if setting else '',
+        'wawy_balance': wawy_balance,
+        'wawy_error': wawy_error,
+        'summary': summary,
+        'page_obj': page_obj,
+        'filtered_count': len(filtered_rows),
+        'companies': companies,
+        'company_id': company_id_param,
+        'from_date': from_date.strftime('%Y-%m-%d'),
+        'to_date': to_date.strftime('%Y-%m-%d'),
+        'direction': direction,
+        'status_filter': status_filter,
+        'search': search,
+        'title': 'WhatsApp Conversation Report',
+    })
+
+
+@login_required
 def invoice_customisation_redirect(request):
     """Redirect to the first branch invoice customisation page."""
     role = getattr(getattr(request.user, 'profile', None), 'role', None)

@@ -457,6 +457,12 @@ class WhatsAppSetting(BaseModel):
     url = models.CharField(max_length=500, blank=True, null=True)
     username = models.CharField(max_length=150, blank=True, null=True)
     password = models.CharField(max_length=150, blank=True, null=True)
+    panel_password = models.CharField(
+        max_length=150,
+        blank=True,
+        null=True,
+        help_text='Wawy web panel login password (for Dashboard balance & Conversation report).',
+    )
     sender_id = models.CharField(max_length=100, blank=True, null=True)
     whatsapp_number = models.CharField(max_length=30, blank=True, null=True)
     is_official_api = models.BooleanField(default=False)

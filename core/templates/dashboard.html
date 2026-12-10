@@ -78,6 +78,39 @@
         <p style="margin: 0; font-size: 0.95rem; font-weight: 500;">No dashboard metrics available.</p>
     </div>
     {% endfor %}
+
+    {% if has_whatsapp_setting %}
+    <div id="wawy-balance-card" style="background: white; padding: 20px; border-radius: 16px; border: 1px solid #e2e8f0; display: flex; flex-direction: column; justify-content: space-between; box-shadow: 0 4px 14px rgba(15, 23, 42, 0.04); position: relative; overflow: hidden;">
+        <div style="position: absolute; top: 0; left: 0; width: 4px; height: 100%; background-color: #25D366;"></div>
+        <div style="display: flex; justify-content: space-between; align-items: flex-start; margin-bottom: 12px;">
+            <span style="font-size: 0.78rem; font-weight: 700; text-transform: uppercase; letter-spacing: 0.05em; color: #64748b;">
+                Wawy WhatsApp Balance
+            </span>
+            <div style="display: flex; align-items: center; gap: 6px;">
+                <button type="button" id="wawy-refresh-btn" onclick="loadWawyBalance(true)" title="Refresh balance"
+                        style="width: 30px; height: 30px; border-radius: 8px; border: 1px solid #e2e8f0; background: #f8fafc; color: #475569; cursor: pointer; display: inline-flex; align-items: center; justify-content: center;">
+                    <i class="ph-bold ph-arrows-clockwise" id="wawy-refresh-icon" style="font-size: 0.95rem;"></i>
+                </button>
+                <div style="width: 44px; height: 44px; border-radius: 12px; background: #25D36618; display: flex; align-items: center; justify-content: center;">
+                    <i class="ph-fill ph-whatsapp-logo" style="font-size: 1.4rem; color: #25D366;"></i>
+                </div>
+            </div>
+        </div>
+        <div>
+            <div id="wawy-balance-val" style="font-size: 1.5rem; font-weight: 800; color: #0f172a; line-height: 1.2;">
+                Loading...
+            </div>
+            <div style="display: flex; justify-content: space-between; align-items: center; gap: 8px; margin-top: 6px; flex-wrap: wrap;">
+                <div id="wawy-balance-sub" style="font-size: 0.75rem; color: #64748b; font-weight: 500;">
+                    Account: {{ wawy_username }}
+                </div>
+                <a href="{% url 'whatsapp_conversation_report' %}" style="font-size: 0.75rem; font-weight: 700; color: #16a34a; text-decoration: none;">
+                    Conversation Report →
+                </a>
+            </div>
+        </div>
+    </div>
+    {% endif %}
 </div>
 
 <!-- Superadmin Data Analytics Grid -->
@@ -269,6 +302,51 @@
         </table>
     </div>
 </div>
+{% endif %}
+
+{% if has_whatsapp_setting %}
+<script>
+function loadWawyBalance(forceRefresh) {
+    const valEl = document.getElementById('wawy-balance-val');
+    const subEl = document.getElementById('wawy-balance-sub');
+    const iconEl = document.getElementById('wawy-refresh-icon');
+    const btnEl = document.getElementById('wawy-refresh-btn');
+    if (!valEl || !subEl) return;
+
+    if (forceRefresh) {
+        valEl.textContent = 'Refreshing...';
+        if (btnEl) btnEl.disabled = true;
+        if (iconEl) iconEl.style.opacity = '0.5';
+    }
+
+    const url = "{% url 'wawy_balance_api' %}" + (forceRefresh ? '?refresh=1' : '');
+    fetch(url, { credentials: 'same-origin' })
+        .then(r => r.json())
+        .then(data => {
+            if (data.success) {
+                valEl.textContent = data.whatsapp_balance || '0';
+                valEl.style.color = '#0f172a';
+                subEl.textContent = `Account: ${data.username} • Valid: ${data.validity || 'UL'} • ${data.fetched_at || ''}`;
+            } else {
+                valEl.textContent = 'Unavailable';
+                valEl.style.color = '#dc2626';
+                subEl.textContent = data.message || 'Could not load Wawy balance.';
+            }
+        })
+        .catch(() => {
+            valEl.textContent = 'Unavailable';
+            valEl.style.color = '#dc2626';
+            subEl.textContent = 'Network error connecting to Wawy.';
+        })
+        .finally(() => {
+            if (btnEl) btnEl.disabled = false;
+            if (iconEl) iconEl.style.opacity = '1';
+        });
+}
+document.addEventListener('DOMContentLoaded', function() {
+    loadWawyBalance(false);
+});
+</script>
 {% endif %}
 
 {% endblock %}

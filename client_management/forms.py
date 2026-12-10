@@ -717,16 +717,19 @@ class CustomersVehicleForm(forms.ModelForm):
 class WhatsAppSettingForm(forms.ModelForm):
     class Meta:
         model = WhatsAppSetting
-        fields = ['url', 'username', 'password', 'sender_id', 'whatsapp_number', 'is_official_api']
+        fields = ['url', 'username', 'password', 'panel_password', 'sender_id', 'whatsapp_number', 'is_official_api']
         widgets = {
             'url': forms.TextInput(attrs={'class': 'form-control', 'placeholder': 'Enter WhatsApp API Url'}),
             'username': forms.TextInput(attrs={'class': 'form-control', 'placeholder': 'Enter WhatsApp username'}),
-            'password': forms.PasswordInput(render_value=True, attrs={'class': 'form-control', 'placeholder': 'Enter WhatsApp password'}),
+            'password': forms.PasswordInput(render_value=True, attrs={'class': 'form-control', 'placeholder': 'Enter WhatsApp API password'}),
+            'panel_password': forms.PasswordInput(render_value=True, attrs={'class': 'form-control', 'placeholder': 'Enter Wawy web panel login password (optional)'}),
             'sender_id': forms.TextInput(attrs={'class': 'form-control', 'placeholder': 'Enter WhatsApp Sender ID'}),
             'whatsapp_number': forms.TextInput(attrs={'class': 'form-control', 'placeholder': 'Enter WhatsApp Sender Number (with country code)'}),
             'is_official_api': forms.CheckboxInput(attrs={'class': 'form-check-input'}),
         }
         labels = {
+            'password': 'API Password',
+            'panel_password': 'Wawy Web Panel Password',
             'is_official_api': 'Is Official Cloud API (Requires Templates)',
         }
 
