@@ -301,7 +301,7 @@ class DashboardView(LoginRequiredMixin, TemplateView):
         context['today_app_users'] = today_app_users
         context['today_app_users_count'] = today_app_users.count()
 
-        from client_management.wawy_service import get_user_whatsapp_setting
+        from client_management.wawy_report_service import get_user_whatsapp_setting
         wa_setting = get_user_whatsapp_setting(user) if role_name in ('COMPANY_ADMIN', 'BRANCH_ADMIN') else None
         context['has_whatsapp_setting'] = bool(wa_setting)
         context['wawy_username'] = wa_setting.username if wa_setting else ''
@@ -313,7 +313,7 @@ class DashboardView(LoginRequiredMixin, TemplateView):
 def wawy_balance_api(request):
     """AJAX endpoint returning the logged-in company's Wawy WhatsApp credit balance."""
     from django.http import JsonResponse
-    from client_management.wawy_service import (
+    from client_management.wawy_report_service import (
         WawyClientError,
         fetch_wawy_balance,
         get_user_whatsapp_setting,

@@ -5216,7 +5216,7 @@ def whatsapp_conversation_report(request):
     from datetime import date, datetime, timedelta
     from django.core.paginator import Paginator
     from client_management.models import Client, WhatsAppSetting
-    from client_management.wawy_service import (
+    from client_management.wawy_report_service import (
         WawyClientError,
         fetch_wawy_balance,
         fetch_wawy_conversation_report,
