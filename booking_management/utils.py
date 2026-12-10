@@ -71,32 +71,33 @@ def create_reminder_plans_for_invoice(invoice, custom_reminders=None):
         return
 
     # Handle custom per-customer reminder schedule if provided
+    handled_custom = False
     if custom_reminders and isinstance(custom_reminders, list) and len(custom_reminders) > 0:
+        from service_management.models import Service as SvcModel
         default_tmpl = None
         for item in invoice.items.all():
+            s_name_chk = (item.service_name or (item.service.name if item.service else '')).lower()
+            cat_slug_chk = item.service.service_type.slug if (item.service and item.service.service_type) else ''
+            # Never inherit special auto-reminder templates (smoke test / insurance) as a generic default
+            if any(k in s_name_chk or k in cat_slug_chk for k in ('smoke', 'pollution', 'insurance')):
+                continue
             if item.service:
                 sr = ServiceReminder.objects.filter(branch=branch, service=item.service, is_deleted=False).first()
-                if sr and sr.template_name:
+                if sr and sr.template_name and sr.template_name not in ('smoketest', 'insurancereminder'):
                     default_tmpl = sr.template_name
                     break
                 if not default_tmpl and item.service.service_type:
                     sr = ServiceReminder.objects.filter(branch=branch, service__service_type=item.service.service_type, is_deleted=False).first()
-                    if sr and sr.template_name:
+                    if sr and sr.template_name and sr.template_name not in ('smoketest', 'insurancereminder'):
                         default_tmpl = sr.template_name
                         break
-            s_name = (item.service_name or (item.service.name if item.service else '')).lower()
-            cat_slug = item.service.service_type.slug if (item.service and item.service.service_type) else ''
             if not default_tmpl:
-                if 'wheel' in s_name or 'balance' in s_name or 'alignment' in s_name or 'wheel' in cat_slug or 'alignment' in cat_slug:
+                if 'wheel' in s_name_chk or 'balance' in s_name_chk or 'alignment' in s_name_chk or 'wheel' in cat_slug_chk or 'alignment' in cat_slug_chk:
                     default_tmpl = 'wheelalignment'
-                elif 'smoke' in s_name or 'pollution' in s_name or 'smoke' in cat_slug:
-                    default_tmpl = 'smoketest'
-                elif 'battery' in s_name or 'battery' in cat_slug:
+                elif 'battery' in s_name_chk or 'battery' in cat_slug_chk:
                     default_tmpl = 'batteryservice'
-                elif 'oil' in s_name or 'oil' in cat_slug:
+                elif 'oil' in s_name_chk or 'oil' in cat_slug_chk:
                     default_tmpl = 'oilreminder'
-                elif 'insurance' in s_name or 'insurance' in cat_slug:
-                    default_tmpl = 'insurancereminder'
 
         for idx, rem in enumerate(custom_reminders, start=1):
             days = 0
@@ -104,32 +105,37 @@ def create_reminder_plans_for_invoice(invoice, custom_reminders=None):
                 days = int(rem.get('days_after') or rem.get('days') or 0)
             except (ValueError, TypeError):
                 days = 0
-            if days <= 0:
+            explicit_date = rem.get('scheduled_date') or rem.get('reminder_date')
+            if not explicit_date and days <= 0:
                 continue
 
             sr_obj = None
+            svc_obj = None
             if rem.get('service_id'):
                 sr_obj = ServiceReminder.objects.filter(branch=branch, service_id=rem.get('service_id'), is_deleted=False).first()
+                svc_obj = sr_obj.service if sr_obj else SvcModel.objects.filter(id=rem.get('service_id')).select_related('service_type').first()
             if not sr_obj and rem.get('service_name'):
                 sr_obj = ServiceReminder.objects.filter(branch=branch, service__name__iexact=rem.get('service_name'), is_deleted=False).first()
+                if sr_obj and not svc_obj:
+                    svc_obj = sr_obj.service
 
-            s_name = (rem.get('service_name') or (sr_obj.service.name if sr_obj and sr_obj.service else '')).lower()
+            s_name = (rem.get('service_name') or (svc_obj.name if svc_obj else '')).lower()
+            rem_cat_slug = (svc_obj.service_type.slug if (svc_obj and svc_obj.service_type) else '').lower()
             service_tmpl = sr_obj.template_name if sr_obj and sr_obj.template_name else None
             if not service_tmpl:
-                if 'wheel' in s_name or 'balance' in s_name or 'alignment' in s_name:
+                if 'wheel' in s_name or 'balance' in s_name or 'alignment' in s_name or 'wheel' in rem_cat_slug or 'alignment' in rem_cat_slug:
                     service_tmpl = 'wheelalignment'
-                elif 'smoke' in s_name or 'pollution' in s_name:
+                elif 'smoke' in s_name or 'pollution' in s_name or 'smoke' in rem_cat_slug:
                     service_tmpl = 'smoketest'
-                elif 'battery' in s_name:
+                elif 'battery' in s_name or 'battery' in rem_cat_slug:
                     service_tmpl = 'batteryservice'
-                elif 'oil' in s_name:
+                elif 'oil' in s_name or 'oil' in rem_cat_slug:
                     service_tmpl = 'oilreminder'
-                elif 'insurance' in s_name:
+                elif 'insurance' in s_name or 'insurance' in rem_cat_slug:
                     service_tmpl = 'insurancereminder'
 
             tmpl = (rem.get('template_name') or service_tmpl or default_tmpl or 'servicesreminder').strip()
             scheduled_date = None
-            explicit_date = rem.get('scheduled_date') or rem.get('reminder_date')
             if explicit_date:
                 try:
                     scheduled_date = datetime.strptime(
@@ -149,7 +155,7 @@ def create_reminder_plans_for_invoice(invoice, custom_reminders=None):
                 scheduled_date=scheduled_date,
                 auto_id=get_auto_id(ReminderPlan)
             )
-        return
+        handled_custom = True
 
     # ── Smoke Test: create ReminderPlans from next_smoke_test_date ──────────────
     # These are independent of custom_reminders and ServiceReminder rules.
@@ -215,7 +221,9 @@ def create_reminder_plans_for_invoice(invoice, custom_reminders=None):
                 auto_id=get_auto_id(ReminderPlan)
             )
 
-    # If there were only smoke-test items and no custom reminders, we're done
+    # If custom reminders were already processed (or there were only smoke-test items), we're done
+    if handled_custom:
+        return
     has_only_smoke = all(
         ('smoke' in (item.service_name or (item.service.name if item.service else '')).lower() or
          'pollution' in (item.service_name or (item.service.name if item.service else '')).lower())

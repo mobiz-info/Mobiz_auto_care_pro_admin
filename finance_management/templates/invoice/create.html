@@ -404,16 +404,93 @@
         gap: 6px;
     }
 
-    .category-pill:hover {
-        background: rgba(0, 0, 128, 0.08);
-        color: var(--primary-navy);
+    .category-pill:hover,
+    .category-pill.active {
+        background: var(--primary-navy);
+        color: #ffffff;
         border-color: var(--primary-navy);
     }
 
     .service-form-grid {
         display: grid;
-        grid-template-columns: 1.2fr 1.8fr 1fr 1fr;
+        grid-template-columns: 1.2fr 1.8fr 1fr 0.7fr 1fr;
         gap: 14px;
+    }
+
+    .services-grid-wrap {
+        margin-top: 18px;
+        border: 1px solid #cbd5e1;
+        border-radius: 12px;
+        overflow-x: auto;
+        background: #ffffff;
+    }
+
+    .services-grid-table {
+        width: 100%;
+        border-collapse: collapse;
+        font-size: 0.84rem;
+        min-width: 680px;
+    }
+
+    .services-grid-table th {
+        background: #f1f5f9;
+        color: #334155;
+        font-weight: 700;
+        text-transform: uppercase;
+        font-size: 0.72rem;
+        letter-spacing: 0.04em;
+        padding: 10px 12px;
+        text-align: left;
+        border-bottom: 1px solid #cbd5e1;
+        white-space: nowrap;
+    }
+
+    .services-grid-table td {
+        padding: 10px 12px;
+        border-bottom: 1px solid #f1f5f9;
+        vertical-align: top;
+        color: #1e293b;
+    }
+
+    .services-grid-table tbody tr:last-child td {
+        border-bottom: none;
+    }
+
+    .grid-badge {
+        display: inline-flex;
+        align-items: center;
+        gap: 4px;
+        padding: 2px 7px;
+        border-radius: 6px;
+        font-size: 0.74rem;
+        font-weight: 600;
+        background: #eef2ff;
+        color: #1e3a8a;
+        margin: 2px 4px 2px 0;
+    }
+
+    .grid-badge-rem {
+        background: #fef3c7;
+        color: #92400e;
+    }
+
+    .grid-action-btn {
+        border: none;
+        border-radius: 6px;
+        padding: 5px 8px;
+        cursor: pointer;
+        font-size: 0.85rem;
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+    }
+
+    .composer-reminder-box {
+        margin-top: 14px;
+        background: #f8fafc;
+        border: 1px dashed #94a3b8;
+        border-radius: 10px;
+        padding: 12px 14px;
     }
 
     @media (max-width: 768px) {
@@ -786,16 +863,15 @@
         <div style="display: grid; grid-template-columns: 2fr 1fr; gap: 20px; align-items: start;">
             <!-- Left Column: Services, Parts, Extras, Reminders -->
             <div>
-                <!-- Service Selection Card -->
+                <!-- Service Selection Composer + Added Grid Card -->
                 <div class="app-card" id="services_app_card">
                     <div class="app-card-header">
                         <div class="app-card-title">
                             <i class="ph ph-wrench"></i> Services & Packages
                         </div>
-                        <button type="button" class="search-btn" style="padding: 6px 14px; font-size: 0.82rem;"
-                            onclick="addServiceRow()">
-                            <i class="ph ph-plus-circle"></i> Add Service
-                        </button>
+                        <span id="added_services_count_badge" style="background:#eef2ff; color:#000080; padding:4px 12px; border-radius:20px; font-size:0.8rem; font-weight:700;">
+                            0 Added
+                        </span>
                     </div>
 
                     <!-- Wheel Type Alert Banner (Shown if wheel_type missing) -->
@@ -809,11 +885,32 @@
                         </button>
                     </div>
 
-                    <!-- Category Quick Filter / Select Bar -->
+                    <!-- Category Quick Select Pills -->
                     <div id="service_category_chips_container" class="category-pills-bar" style="display: none;"></div>
 
-                    <div id="service_rows_container">
-                        <!-- Dynamic service rows -->
+                    <!-- Single Service Entry Composer -->
+                    <div id="service_composer_container">
+                        <!-- Composer card injected via JS -->
+                    </div>
+
+                    <!-- Added Services Grid Table -->
+                    <div id="services_grid_wrapper" class="services-grid-wrap" style="display: none;">
+                        <table class="services-grid-table">
+                            <thead>
+                                <tr>
+                                    <th>#</th>
+                                    <th>Category &amp; Service</th>
+                                    <th>Parameters</th>
+                                    <th>Reminders</th>
+                                    <th style="text-align:center;">Qty</th>
+                                    <th style="text-align:right;">Rate</th>
+                                    <th style="text-align:right;">Disc</th>
+                                    <th style="text-align:right;">Total</th>
+                                    <th style="text-align:center;">Actions</th>
+                                </tr>
+                            </thead>
+                            <tbody id="services_grid_tbody"></tbody>
+                        </table>
                     </div>
                 </div>
 
@@ -872,8 +969,8 @@
                     </div>
                 </div>
 
-                <!-- Custom WhatsApp Reminders Card (Matching App _customRemindersCard) -->
-                <div class="app-card" id="reminders_card">
+                <!-- Additional General WhatsApp Reminders Card (shown only for legacy unattached edit reminders) -->
+                <div class="app-card" id="reminders_card" style="display: none;">
                     <div class="app-card-header">
                         <label style="display: flex; align-items: center; gap: 8px; cursor: pointer; margin: 0;">
                             <input type="checkbox" id="add_custom_reminders_checkbox" style="width: 18px; height: 18px;"
@@ -1420,6 +1517,10 @@
     let selectedStaffIds = new Set();
     const rowSchemesMap = {};
     const rowBatteriesMap = {};
+    let addedServices = [];
+    let gridServiceCounter = 0;
+    let editingGridUid = null;
+    let composerReminderCounter = 0;
     let activeStockTargetRowId = null;
     let activeBatteryTargetRowId = null;
 
@@ -1733,9 +1834,12 @@
         const extrasCard = document.getElementById('extras_app_card');
         if (extrasCard) extrasCard.style.display = 'block';
         const remindersCard = document.getElementById('reminders_card');
-        if (remindersCard) remindersCard.style.display = 'block';
+        if (remindersCard) remindersCard.style.display = 'none';
         const btnHist = document.getElementById('btn_vehicle_history');
         if (btnHist) btnHist.style.display = 'inline-flex';
+        addedServices = [];
+        editingGridUid = null;
+        renderAddedServicesGrid();
 
         const branchSelect = document.getElementById('branch_select');
         const branchId = branchSelect.value;
@@ -1799,8 +1903,11 @@
         const remindersCard = document.getElementById('reminders_card');
         if (remindersCard) remindersCard.style.display = 'none';
 
-        // Clear service rows
-        const sContainer = document.getElementById('service_rows_container');
+        // Clear services grid & reset composer
+        addedServices = [];
+        editingGridUid = null;
+        renderAddedServicesGrid();
+        const sContainer = document.getElementById('service_composer_container');
         if (sContainer) sContainer.innerHTML = '';
 
         // Auto-add 1 trading row if empty
@@ -1948,7 +2055,7 @@
 
     // ── STEP 2: Service & Pricing Fetching ──
     function fetchInvoiceServices(customerId, vehicleId, branchId, isDirectSale = false, onLoaded = null) {
-        const sContainer = document.getElementById('service_rows_container');
+        const sContainer = document.getElementById('service_composer_container');
         const chipContainer = document.getElementById('service_category_chips_container');
         if (chipContainer) chipContainer.style.display = 'none';
         sContainer.innerHTML = '<div style="padding:16px; color:#64748b;"><i class="ph ph-spinner-gap"></i> Loading services...</div>';
@@ -2021,10 +2128,9 @@
                     }
 
                     renderCategoryChips();
+                    initComposerRow();
                     if (typeof onLoaded === 'function') {
                         onLoaded(data);
-                    } else {
-                        addServiceRow();
                     }
                 } else {
                     sContainer.innerHTML = `<div style="padding:16px; color:#ef4444;">${data.message || 'Failed to load services'}</div>`;
@@ -2349,7 +2455,36 @@
             });
     }
 
-    function renderCategoryChips() {
+    function getInvoiceBaseDate() {
+        const raw = document.getElementById('invoice_date_input')?.value;
+        if (raw) {
+            const d = new Date(raw + 'T00:00:00');
+            if (!isNaN(d.getTime())) return d;
+        }
+        const now = new Date();
+        return new Date(now.getFullYear(), now.getMonth(), now.getDate());
+    }
+
+    function formatIsoDate(dt) {
+        return `${dt.getFullYear()}-${String(dt.getMonth() + 1).padStart(2, '0')}-${String(dt.getDate()).padStart(2, '0')}`;
+    }
+
+    function formatReadableDate(isoStr) {
+        if (!isoStr) return '';
+        const d = new Date(isoStr + 'T00:00:00');
+        if (isNaN(d.getTime())) return isoStr;
+        return d.toLocaleDateString('en-GB', { day: '2-digit', month: 'short', year: 'numeric' });
+    }
+
+    function escapeHtml(str) {
+        return String(str ?? '')
+            .replace(/&/g, '&amp;')
+            .replace(/</g, '&lt;')
+            .replace(/>/g, '&gt;')
+            .replace(/"/g, '&quot;');
+    }
+
+    function renderCategoryChips(activeSlug = '') {
         const chipContainer = document.getElementById('service_category_chips_container');
         if (!chipContainer) return;
         const cats = getAvailableCategories();
@@ -2359,87 +2494,228 @@
         }
         chipContainer.style.display = 'flex';
         chipContainer.innerHTML = cats.map(c => `
-            <button type="button" class="category-pill" onclick="addServiceRow('${c.slug}')">
-                <i class="ph ph-plus-circle"></i> ${c.name}
+            <button type="button" class="category-pill ${activeSlug === c.slug ? 'active' : ''}" onclick="selectComposerCategory('${c.slug}')">
+                <i class="ph ph-tag"></i> ${escapeHtml(c.name)}
             </button>
         `).join('');
     }
 
-    // ── Service Rows & Line Totals (Category First -> Service, No Qty) ──
-    let serviceRowCounter = 0;
-    function addServiceRow(defaultCatSlug = '') {
-        serviceRowCounter++;
-        const rowId = `srow_${serviceRowCounter}`;
-        const container = document.getElementById('service_rows_container');
+    function selectComposerCategory(catSlug) {
+        const row = document.getElementById('composer_row');
+        if (!row) {
+            initComposerRow(catSlug);
+            return;
+        }
+        onCategoryChanged('composer_row', catSlug);
+        const sSel = row.querySelector('.service-select');
+        if (sSel && !sSel.disabled && !sSel.value) {
+            sSel.focus();
+        }
+    }
+
+    function initComposerRow(defaultCatSlug = '') {
+        const container = document.getElementById('service_composer_container');
+        if (!container) return;
 
         const categories = getAvailableCategories();
         let catOptions = `<option value="">-- Select Category --</option>`;
         categories.forEach(c => {
             const isSelected = (defaultCatSlug && c.slug === defaultCatSlug) ? 'selected' : '';
-            catOptions += `<option value="${c.slug}" ${isSelected}>${c.name}</option>`;
+            catOptions += `<option value="${c.slug}" ${isSelected}>${escapeHtml(c.name)}</option>`;
         });
 
-        const row = document.createElement('div');
-        row.className = 'service-row-card';
-        row.id = rowId;
-        row.innerHTML = `
-            <div class="service-row-top">
-                <div style="display:flex; align-items:center; gap:8px;">
-                    <i class="ph ph-wrench" style="color:var(--primary-navy); font-size:1.1rem;"></i>
-                    <strong style="color:var(--text-dark); font-size:0.95rem;">Service #${serviceRowCounter}</strong>
-                    <span class="service-rate-badge" id="${rowId}_rate_badge">${CURRENCY}0.00</span>
-                </div>
-                <div style="display:flex; align-items:center; gap:12px;">
-                    <div class="line-total-badge" id="${rowId}_line_total_badge">
-                        <span>Line Total:</span>
-                        <strong id="${rowId}_line_total">${CURRENCY}0.00</strong>
+        container.innerHTML = `
+            <div class="service-row-card" id="composer_row" style="margin-bottom: 0; border-color: #cbd5e1;">
+                <div class="service-row-top">
+                    <div style="display:flex; align-items:center; gap:8px;">
+                        <i class="ph ph-plus-square" style="color:var(--primary-navy); font-size:1.15rem;"></i>
+                        <strong id="composer_mode_title" style="color:var(--text-dark); font-size:0.95rem;">Select &amp; Configure Service</strong>
+                        <span class="service-rate-badge" id="composer_row_rate_badge">${CURRENCY}0.00</span>
                     </div>
-                    <button type="button" class="btn-remove-row" onclick="removeRow('${rowId}')">
-                        <i class="ph ph-trash"></i>
+                    <div class="line-total-badge" id="composer_row_line_total_badge">
+                        <span>Line Total:</span>
+                        <strong id="composer_row_line_total">${CURRENCY}0.00</strong>
+                    </div>
+                </div>
+
+                <div class="service-form-grid">
+                    <div class="form-group">
+                        <label>Select Category *</label>
+                        <select class="form-control category-select" onchange="onCategoryChanged('composer_row')">
+                            ${catOptions}
+                        </select>
+                    </div>
+                    <div class="form-group">
+                        <label>Select Service *</label>
+                        <select class="form-control service-select" onchange="onServiceSelected('composer_row')" ${defaultCatSlug ? '' : 'disabled'}>
+                            <option value="">${defaultCatSlug ? '-- Choose Service --' : '-- Select Category First --'}</option>
+                        </select>
+                    </div>
+                    <div class="form-group">
+                        <label>Rate (${CURRENCY})</label>
+                        <input type="number" step="0.01" class="form-control service-rate" value="0.00" oninput="calculateRowLineTotal('composer_row')">
+                    </div>
+                    <div class="form-group">
+                        <label>Qty</label>
+                        <input type="number" step="1" min="1" class="form-control service-qty" value="1" oninput="calculateRowLineTotal('composer_row')">
+                    </div>
+                    <div class="form-group">
+                        <label>Discount (${CURRENCY})</label>
+                        <input type="number" step="0.01" class="form-control service-discount" value="0.00" oninput="calculateRowLineTotal('composer_row')">
+                    </div>
+                </div>
+
+                <!-- Available Schemes & Vouchers Box -->
+                <div id="composer_row_scheme_box" style="display:none; margin-top:12px; padding:12px; background:#fff; border:1px solid #e2e8f0; border-radius:10px;"></div>
+
+                <!-- Dynamic Category Details Box -->
+                <div class="category-box" id="composer_row_category_box" style="display:none;"></div>
+
+                <!-- Per-Service Reminder Toggle & Dates -->
+                <div class="composer-reminder-box" id="composer_reminder_box" style="display:none;">
+                    <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:10px;">
+                        <label style="display:flex; align-items:center; gap:8px; cursor:pointer; margin:0; font-weight:700; font-size:0.86rem; color:#1e3a8a;">
+                            <input type="checkbox" id="composer_reminder_enable" style="width:17px; height:17px;" onchange="toggleComposerReminder(this.checked)">
+                            <i class="ph ph-bell-ringing" style="font-size:1.05rem;"></i>
+                            <span>Enable Reminder for this Service</span>
+                            <span id="composer_reminder_req_badge" style="display:none; background:#fee2e2; color:#991b1b; padding:2px 8px; border-radius:10px; font-size:0.72rem; font-weight:700;">Required</span>
+                        </label>
+                        <button type="button" id="btn_add_composer_reminder" class="search-btn"
+                            style="display:none; margin:0; padding:5px 12px; font-size:0.78rem; background:#475569;"
+                            onclick="addComposerReminderRow(90)">
+                            <i class="ph ph-plus"></i> Add Reminder Date
+                        </button>
+                    </div>
+                    <div id="composer_reminder_rows" style="display:none; margin-top:10px;"></div>
+                </div>
+
+                <div style="display:flex; justify-content:flex-end; align-items:center; gap:10px; margin-top:14px; flex-wrap:wrap;">
+                    <button type="button" id="btn_cancel_grid_edit" onclick="cancelGridEdit()"
+                        style="display:none; padding:9px 16px; border-radius:9px; border:1px solid #cbd5e1; background:#fff; color:#475569; font-weight:700; font-size:0.85rem; cursor:pointer;">
+                        Cancel Edit
+                    </button>
+                    <button type="button" id="btn_add_to_grid" onclick="addOrUpdateServiceGridItem()"
+                        style="padding:9px 18px; border-radius:9px; border:none; background:var(--primary-navy); color:#fff; font-weight:700; font-size:0.86rem; cursor:pointer; display:inline-flex; align-items:center; gap:6px;">
+                        <i class="ph ph-plus-circle"></i> <span>Add to Grid</span>
                     </button>
                 </div>
             </div>
-
-            <div class="service-form-grid">
-                <div class="form-group">
-                    <label>Select Category *</label>
-                    <select class="form-control category-select" onchange="onCategoryChanged('${rowId}')" required>
-                        ${catOptions}
-                    </select>
-                </div>
-                <div class="form-group">
-                    <label>Select Service *</label>
-                    <select class="form-control service-select" onchange="onServiceSelected('${rowId}')" required ${defaultCatSlug ? '' : 'disabled'}>
-                        <option value="">${defaultCatSlug ? '-- Choose Service --' : '-- Select Category First --'}</option>
-                    </select>
-                </div>
-                <div class="form-group">
-                    <label>Rate (${CURRENCY})</label>
-                    <input type="number" step="0.01" class="form-control service-rate" value="0.00" oninput="calculateRowLineTotal('${rowId}')">
-                </div>
-                <div class="form-group" style="max-width: 90px;">
-                    <label>Qty</label>
-                    <input type="number" step="1" min="1" class="form-control service-qty" value="1" oninput="calculateRowLineTotal('${rowId}')">
-                </div>
-                <div class="form-group">
-                    <label>Discount (${CURRENCY})</label>
-                    <input type="number" step="0.01" class="form-control service-discount" value="0.00" oninput="calculateRowLineTotal('${rowId}')">
-                </div>
-            </div>
-
-            <!-- Available Schemes & Vouchers Box -->
-            <div id="${rowId}_scheme_box" style="display:none; margin-top:12px; padding:12px; background:#f8fafc; border:1px solid #e2e8f0; border-radius:10px;"></div>
-
-            <!-- Dynamic Category Details Box -->
-            <div class="category-box" id="${rowId}_category_box" style="display:none;"></div>
         `;
-        container.appendChild(row);
 
         if (defaultCatSlug) {
-            onCategoryChanged(rowId, defaultCatSlug);
+            onCategoryChanged('composer_row', defaultCatSlug);
         } else {
-            calculateRowLineTotal(rowId);
+            calculateRowLineTotal('composer_row');
         }
+    }
+
+    function resetComposer() {
+        editingGridUid = null;
+        delete rowSchemesMap['composer_row'];
+        delete rowBatteriesMap['composer_row'];
+        initComposerRow('');
+        renderCategoryChips('');
+    }
+
+    function setComposerReminderEnabled(enabled, defaultDays = 90, isRequired = false) {
+        const chk = document.getElementById('composer_reminder_enable');
+        const badge = document.getElementById('composer_reminder_req_badge');
+        if (badge) badge.style.display = isRequired ? 'inline-block' : 'none';
+        if (!chk) return;
+        chk.checked = Boolean(enabled);
+        toggleComposerReminder(Boolean(enabled), defaultDays);
+    }
+
+    function toggleComposerReminder(enabled, defaultDays = 90) {
+        const rowsDiv = document.getElementById('composer_reminder_rows');
+        const addBtn = document.getElementById('btn_add_composer_reminder');
+        if (!rowsDiv) return;
+        if (enabled) {
+            rowsDiv.style.display = 'block';
+            if (addBtn) addBtn.style.display = 'inline-flex';
+            if (rowsDiv.children.length === 0) {
+                addComposerReminderRow(defaultDays);
+            }
+        } else {
+            rowsDiv.style.display = 'none';
+            if (addBtn) addBtn.style.display = 'none';
+        }
+    }
+
+    function addComposerReminderRow(defaultDays = 90, explicitDate = null) {
+        composerReminderCounter++;
+        const remRowId = `crem_${composerReminderCounter}`;
+        const container = document.getElementById('composer_reminder_rows');
+        if (!container) return;
+
+        const baseD = getInvoiceBaseDate();
+        let dateIso = explicitDate || '';
+        let daysVal = parseInt(defaultDays) || 0;
+        if (explicitDate && !defaultDays) {
+            const picked = new Date(explicitDate + 'T00:00:00');
+            if (!isNaN(picked.getTime())) {
+                daysVal = Math.max(0, Math.round((picked - baseD) / 86400000));
+            }
+        }
+        if (!dateIso && daysVal > 0) {
+            const target = new Date(baseD);
+            target.setDate(target.getDate() + daysVal);
+            dateIso = formatIsoDate(target);
+        }
+
+        const row = document.createElement('div');
+        row.className = 'reminder-pill-row';
+        row.id = remRowId;
+        row.style.marginBottom = '8px';
+        row.innerHTML = `
+            <div style="display:flex; align-items:center; gap:10px; flex-wrap:wrap;">
+                <div style="display:flex; align-items:center; gap:6px;">
+                    <label style="font-size:0.8rem; font-weight:700; color:#1e3a8a; margin:0;">Date:</label>
+                    <input type="date" class="form-control composer-rem-date" value="${dateIso}" style="width:155px; padding:5px 8px;"
+                        onchange="syncComposerReminderFromDate('${remRowId}')">
+                </div>
+                <div style="display:flex; align-items:center; gap:6px;">
+                    <label style="font-size:0.8rem; font-weight:700; color:#1e3a8a; margin:0;">Days:</label>
+                    <input type="number" min="1" class="form-control composer-rem-days" value="${daysVal || ''}" style="width:85px; padding:5px 8px;"
+                        oninput="syncComposerReminderFromDays('${remRowId}')">
+                </div>
+            </div>
+            <button type="button" class="btn-remove-row" onclick="removeComposerReminderRow('${remRowId}')">
+                <i class="ph ph-trash"></i>
+            </button>
+        `;
+        container.appendChild(row);
+    }
+
+    function syncComposerReminderFromDays(remRowId) {
+        const row = document.getElementById(remRowId);
+        if (!row) return;
+        const days = parseInt(row.querySelector('.composer-rem-days')?.value) || 0;
+        const dateInp = row.querySelector('.composer-rem-date');
+        if (dateInp && days > 0) {
+            const target = new Date(getInvoiceBaseDate());
+            target.setDate(target.getDate() + days);
+            dateInp.value = formatIsoDate(target);
+        }
+    }
+
+    function syncComposerReminderFromDate(remRowId) {
+        const row = document.getElementById(remRowId);
+        if (!row) return;
+        const dateStr = row.querySelector('.composer-rem-date')?.value;
+        const daysInp = row.querySelector('.composer-rem-days');
+        if (dateStr && daysInp) {
+            const picked = new Date(dateStr + 'T00:00:00');
+            if (!isNaN(picked.getTime())) {
+                const diff = Math.round((picked - getInvoiceBaseDate()) / 86400000);
+                daysInp.value = diff > 0 ? String(diff) : '';
+            }
+        }
+    }
+
+    function removeComposerReminderRow(remRowId) {
+        const row = document.getElementById(remRowId);
+        if (row) row.remove();
     }
 
     function onCategoryChanged(rowId, forceSlug = null) {
@@ -2447,14 +2723,25 @@
         if (!row) return;
 
         const catSel = row.querySelector('.category-select');
-        const catSlug = forceSlug || catSel.value;
+        const catSlug = forceSlug !== null ? forceSlug : catSel.value;
         const sSel = row.querySelector('.service-select');
         const rateInput = row.querySelector('.service-rate');
+        const qtyInput = row.querySelector('.service-qty');
+        const discInput = row.querySelector('.service-discount');
         const catBox = document.getElementById(`${rowId}_category_box`);
+        const schemeBox = document.getElementById(`${rowId}_scheme_box`);
+        const remBox = document.getElementById('composer_reminder_box');
 
-        if (forceSlug && catSel.value !== forceSlug) {
+        if (forceSlug !== null && catSel.value !== forceSlug) {
             catSel.value = forceSlug;
         }
+        renderCategoryChips(catSlug || '');
+
+        delete rowSchemesMap[rowId];
+        delete rowBatteriesMap[rowId];
+        if (schemeBox) { schemeBox.innerHTML = ''; schemeBox.style.display = 'none'; }
+        if (discInput) { discInput.value = '0.00'; discInput.readOnly = false; }
+        if (qtyInput) qtyInput.value = '1';
 
         if (!catSlug) {
             sSel.innerHTML = '<option value="">-- Select Category First --</option>';
@@ -2464,6 +2751,10 @@
                 catBox.innerHTML = '';
                 catBox.style.display = 'none';
             }
+            if (remBox) remBox.style.display = 'none';
+            const remRows = document.getElementById('composer_reminder_rows');
+            if (remRows) remRows.innerHTML = '';
+            setComposerReminderEnabled(false, 90, false);
             calculateRowLineTotal(rowId);
             return;
         }
@@ -2473,7 +2764,7 @@
 
         let options = '<option value="">-- Choose Service --</option>';
         matching.forEach(s => {
-            options += `<option value="${s.id}" data-rate="${s.rate}" data-slug="${s.service_type_slug || ''}">${s.name} (${CURRENCY}${s.rate})</option>`;
+            options += `<option value="${s.id}" data-rate="${s.rate}" data-slug="${s.service_type_slug || ''}">${escapeHtml(s.name)} (${CURRENCY}${s.rate})</option>`;
         });
 
         sSel.innerHTML = options;
@@ -2484,8 +2775,12 @@
             catBox.innerHTML = '';
             catBox.style.display = 'none';
         }
+        if (remBox) remBox.style.display = 'none';
+        const remRows = document.getElementById('composer_reminder_rows');
+        if (remRows) remRows.innerHTML = '';
+        setComposerReminderEnabled(false, 90, false);
 
-        if (matching.length === 1) {
+        if (matching.length === 1 && !editingGridUid) {
             sSel.value = matching[0].id;
             onServiceSelected(rowId);
         } else {
@@ -2507,8 +2802,6 @@
 
         const rateBadge = document.getElementById(`${rowId}_rate_badge`);
         if (rateBadge) rateBadge.innerText = qty > 1 ? `${qty} × ${CURRENCY}${rate.toFixed(2)}` : `${CURRENCY}${rate.toFixed(2)}`;
-
-        calculateTotals();
     }
 
     function onServiceSelected(rowId) {
@@ -2516,6 +2809,10 @@
         if (!row) return;
         const sel = row.querySelector('.service-select');
         if (!sel || sel.selectedIndex < 0) return;
+
+        const remBox = document.getElementById('composer_reminder_box');
+        const remRows = document.getElementById('composer_reminder_rows');
+        if (remRows) remRows.innerHTML = '';
 
         const opt = sel.options[sel.selectedIndex];
         if (!opt || !sel.value) {
@@ -2527,6 +2824,8 @@
             }
             const schemeBox = document.getElementById(`${rowId}_scheme_box`);
             if (schemeBox) { schemeBox.innerHTML = ''; schemeBox.style.display = 'none'; }
+            if (remBox) remBox.style.display = 'none';
+            setComposerReminderEnabled(false, 90, false);
             delete rowSchemesMap[rowId];
             calculateRowLineTotal(rowId);
             return;
@@ -2542,6 +2841,10 @@
 
         loadSchemesForRow(rowId, sel.value);
 
+        const isDirectSale = document.getElementById('is_direct_sale')?.value === '1';
+        if (remBox) remBox.style.display = isDirectSale ? 'none' : 'block';
+        setComposerReminderEnabled(false, 90, false);
+
         const catBox = document.getElementById(`${rowId}_category_box`);
         if (catBox) {
             catBox.innerHTML = '';
@@ -2549,27 +2852,560 @@
 
             if (slug === 'oil_change' || sName.includes('oil')) {
                 renderOilCategory(rowId, catBox);
-                if (oilChangeReminderRequired) autoCheckReminderIfLocked();
+                if (!isDirectSale && oilChangeReminderRequired) {
+                    setComposerReminderEnabled(true, 90, true);
+                }
             } else if (slug === 'tyre_change' || sName.includes('tyre')) {
                 renderTyreCategory(rowId, catBox);
             } else if (slug === 'wheel_alignment' || slug === 'wheel_balancing' || sName.includes('alignment') || sName.includes('balancing') || sName.includes('wheel')) {
                 const isBalancingOnly = sName.includes('balancing') && !sName.includes('alignment');
                 renderAlignmentCategory(rowId, catBox, isBalancingOnly);
-                if (!isBalancingOnly) autoCheckReminderIfLocked();
+                if (!isDirectSale && !isBalancingOnly) {
+                    setComposerReminderEnabled(true, 90, true);
+                }
             } else if (slug === 'smoke_test' || slug === 'pollution_test' || sName.includes('smoke') || sName.includes('pollution')) {
                 renderSmokeTestCategory(rowId, catBox);
-                autoCheckReminderIfLocked();
             } else if (slug === 'battery_change' || slug === 'battery_service' || slug === 'battery' || sName.includes('battery')) {
                 renderBatteryCategory(rowId, catBox);
             } else if (slug === 'detailing' || slug === 'car_detailing' || sName.includes('detailing') || sName.includes('ceramic') || sName.includes('coating')) {
                 renderDetailingCategory(rowId, catBox);
-                autoCheckReminderIfLocked();
             } else if (slug.includes('insurance') || sName.includes('insurance')) {
                 renderInsuranceCategory(rowId, catBox);
             }
         }
 
         calculateRowLineTotal(rowId);
+    }
+
+    function updateWarrantyPdfGroupVisibility() {
+        const wPdfGroup = document.getElementById('warranty_pdf_group');
+        if (!wPdfGroup) return;
+        const anyDetailing = addedServices.some(it => it.hasDetailing);
+        wPdfGroup.style.display = anyDetailing ? 'block' : 'none';
+    }
+
+    function addOrUpdateServiceGridItem(silent = false) {
+        const row = document.getElementById('composer_row');
+        if (!row) return false;
+
+        const catSel = row.querySelector('.category-select');
+        const sel = row.querySelector('.service-select');
+        const svcId = sel?.value || '';
+        if (!catSel?.value) {
+            if (!silent) alert('Please select a category.');
+            return false;
+        }
+        if (!svcId) {
+            if (!silent) alert('Please select a service.');
+            return false;
+        }
+
+        const opt = sel.options[sel.selectedIndex];
+        const catSlug = catSel.value;
+        const catName = catSel.options[catSel.selectedIndex]?.text || catSlug;
+        const slug = (opt?.getAttribute('data-slug') || catSlug || '').toLowerCase();
+        const svcName = opt?.text.split(' (')[0] || '';
+        const sNameLower = svcName.toLowerCase();
+        const rate = parseFloat(row.querySelector('.service-rate')?.value) || 0;
+        const qty = parseFloat(row.querySelector('.service-qty')?.value) || 1;
+        const discount = parseFloat(row.querySelector('.service-discount')?.value) || 0;
+
+        // Validate Scheme Voucher if selected
+        const rowSchemeState = rowSchemesMap['composer_row'];
+        let schemeId = null;
+        let schemeName = '';
+        let validatedVoucherId = null;
+        let voucherCode = '';
+        if (rowSchemeState && rowSchemeState.selectedSchemeId) {
+            schemeId = rowSchemeState.selectedSchemeId;
+            const scObj = rowSchemeState.schemes.find(s => String(s.id) === String(schemeId));
+            schemeName = scObj ? scObj.name : 'Scheme';
+            if (scObj && scObj.scheme_type === 'Voucher') {
+                if (!silent && !rowSchemeState.validatedVoucherId) {
+                    alert(`Please validate the voucher for "${svcName}" before adding.`);
+                    return false;
+                }
+                validatedVoucherId = rowSchemeState.validatedVoucherId;
+                voucherCode = rowSchemeState.voucherCode || '';
+            }
+        }
+
+        // Collect Reminders for this service
+        const isDirectSale = document.getElementById('is_direct_sale')?.value === '1';
+        const remChk = document.getElementById('composer_reminder_enable');
+        const reminderEnabled = Boolean(remChk && remChk.checked && !isDirectSale);
+        const collectedReminders = [];
+        if (reminderEnabled) {
+            const baseD = getInvoiceBaseDate();
+            document.querySelectorAll('#composer_reminder_rows .reminder-pill-row').forEach(rEl => {
+                const dateStr = rEl.querySelector('.composer-rem-date')?.value || '';
+                let days = parseInt(rEl.querySelector('.composer-rem-days')?.value) || 0;
+                if (dateStr && days <= 0) {
+                    const picked = new Date(dateStr + 'T00:00:00');
+                    if (!isNaN(picked.getTime())) {
+                        days = Math.round((picked - baseD) / 86400000);
+                    }
+                }
+                if (dateStr || days > 0) {
+                    let finalDate = dateStr;
+                    if (!finalDate && days > 0) {
+                        const d = new Date(baseD);
+                        d.setDate(d.getDate() + days);
+                        finalDate = formatIsoDate(d);
+                    }
+                    collectedReminders.push({
+                        days: Math.max(1, days || 1),
+                        date: finalDate,
+                    });
+                }
+            });
+            if (!silent && collectedReminders.length === 0) {
+                alert(`Please set at least one reminder date for "${svcName}" or disable the reminder.`);
+                return false;
+            }
+        }
+
+        // Collect Category Parameters
+        let serviceDetail = null;
+        let hasDetailing = false;
+        let insuranceExpiry = null;
+        let insuranceCompanyId = null;
+        let insuranceCompanyName = null;
+        let insuranceReminders = [];
+        const paramBadges = [];
+        const autoReminderBadges = [];
+        const batteriesSnapshot = (rowBatteriesMap['composer_row'] || []).map(b => ({ ...b }));
+
+        const oilOdo = row.querySelector('.oil-odometer');
+        if (oilOdo || slug === 'oil_change' || sNameLower.includes('oil')) {
+            const odoVal = parseInt(oilOdo?.value) || 0;
+            const nextOilVal = parseInt(row.querySelector('.oil-next-km')?.value) || 0;
+            if (!silent && oilChangeOdometerRequired) {
+                if (odoVal <= 0) {
+                    alert('Please enter Current Odometer (KM) for Oil Change.');
+                    return false;
+                }
+                if (nextOilVal <= 0) {
+                    alert('Please enter Next Oil Change Due (KM) for Oil Change.');
+                    return false;
+                }
+            }
+            if (!silent && !isDirectSale && oilChangeReminderRequired && (!reminderEnabled || collectedReminders.length === 0)) {
+                alert('Please enable and set at least one Reminder Date for Oil Change.');
+                return false;
+            }
+            serviceDetail = {
+                service_category: 'oil_change',
+                type: 'oil_change',
+                odometer_at_service: odoVal || null,
+                odometer: odoVal || null,
+                next_oil_change_km: nextOilVal || null
+            };
+            if (odoVal) paramBadges.push(`Odo: ${odoVal} km`);
+            if (nextOilVal) paramBadges.push(`Next: ${nextOilVal} km`);
+        }
+
+        const tyreOdo = row.querySelector('.tyre-odometer');
+        if (tyreOdo || slug === 'tyre_change' || sNameLower.includes('tyre')) {
+            const odoVal = parseInt(tyreOdo?.value) || 0;
+            const nextTyreKm = parseInt(row.querySelector('.tyre-next-km')?.value) || 0;
+            if (!silent && odoVal <= 0) {
+                alert('Please enter Current Odometer (KM) for Tyre Service.');
+                return false;
+            }
+            if (!silent && nextTyreKm <= 0) {
+                alert('Please enter Next Tyre Change Due (KM) for Tyre Service.');
+                return false;
+            }
+            serviceDetail = {
+                service_category: 'tyre_change',
+                type: 'tyre_change',
+                odometer_at_service: odoVal,
+                odometer: odoVal,
+                next_tyre_change_km: nextTyreKm
+            };
+            if (odoVal) paramBadges.push(`Odo: ${odoVal} km`);
+            if (nextTyreKm) paramBadges.push(`Next: ${nextTyreKm} km`);
+        }
+
+        const alignDoneChk = row.querySelector('.alignment-done-chk');
+        const balDoneChk = row.querySelector('.balancing-done-chk');
+        const alignOdo = row.querySelector('.alignment-odometer');
+        if (alignOdo || alignDoneChk || balDoneChk) {
+            const isBalancingOnly = !alignOdo;
+            const odoVal = parseInt(alignOdo?.value) || 0;
+            const nextAlignKm = parseInt(row.querySelector('.alignment-next-km')?.value) || 0;
+            const alignNotes = row.querySelector('.alignment-notes')?.value || '';
+            if (!silent && !isBalancingOnly) {
+                if (odoVal <= 0) {
+                    alert('Please enter Current Odometer (KM) for Wheel Alignment.');
+                    return false;
+                }
+                if (nextAlignKm <= 0) {
+                    alert('Please enter Next Alignment Due (KM) for Wheel Alignment.');
+                    return false;
+                }
+                if (!isDirectSale && (!reminderEnabled || collectedReminders.length === 0)) {
+                    alert('Please enable and set at least one Reminder Date for Wheel Alignment.');
+                    return false;
+                }
+            }
+            serviceDetail = {
+                service_category: 'wheel_alignment',
+                type: 'wheel_alignment',
+                alignment_done: alignDoneChk ? alignDoneChk.checked : !isBalancingOnly,
+                balancing_done: balDoneChk ? balDoneChk.checked : isBalancingOnly,
+                alignment_notes: alignNotes,
+                odometer_at_service: odoVal || null,
+                odometer: odoVal || null,
+                next_alignment_km: nextAlignKm || null
+            };
+            if (serviceDetail.alignment_done) paramBadges.push('Alignment');
+            if (serviceDetail.balancing_done) paramBadges.push('Balancing');
+            if (odoVal) paramBadges.push(`Odo: ${odoVal} km`);
+            if (nextAlignKm) paramBadges.push(`Next: ${nextAlignKm} km`);
+        }
+
+        const smokeOdo = row.querySelector('.smoke-odometer');
+        const smokeValidity = row.querySelector('.smoke-validity-select');
+        if (smokeOdo || smokeValidity) {
+            const odoVal = parseInt(smokeOdo?.value) || 0;
+            const months = parseInt(smokeValidity?.value) || 12;
+            const selLabel = smokeValidity?.options?.[smokeValidity.selectedIndex]?.text || `${months}m`;
+            serviceDetail = {
+                service_category: 'smoke_test',
+                type: 'smoke_test',
+                smoke_test_period_months: months,
+                odometer_at_service: odoVal,
+                odometer: odoVal
+            };
+            paramBadges.push(`Validity: ${selLabel}`);
+            const nextSmokeTxt = document.getElementById('composer_row_smoke_next_date')?.value;
+            if (nextSmokeTxt) paramBadges.push(`Due: ${nextSmokeTxt}`);
+            autoReminderBadges.push('Auto Smoke Alerts (-15d / -3d)');
+        }
+
+        if (batteriesSnapshot.length > 0) {
+            serviceDetail = {
+                service_category: 'battery_change',
+                type: 'battery_change',
+                battery_id: batteriesSnapshot[0].id,
+                warranty: parseFloat(batteriesSnapshot[0].warranty) || 1.0,
+                battery_items: batteriesSnapshot
+            };
+            batteriesSnapshot.forEach(b => paramBadges.push(`${b.name} ×${b.qty} (${b.warranty}y)`));
+        }
+
+        const detailWarrantyVal = row.querySelector('.detailing-warranty-value');
+        if (detailWarrantyVal) {
+            hasDetailing = true;
+            const wVal = parseInt(detailWarrantyVal.value) || 1;
+            const wUnit = row.querySelector('.detailing-warranty-unit')?.value || 'year';
+            serviceDetail = {
+                service_category: 'car_detailing',
+                type: 'detailing',
+                warranty_value: wVal,
+                warranty_unit: wUnit,
+                warranty_years: wUnit === 'year' ? wVal : parseFloat((wVal / 12).toFixed(2))
+            };
+            paramBadges.push(`Warranty: ${wVal} ${wUnit}(s)`);
+        }
+
+        const insExpInput = row.querySelector('.insurance-expiry-input');
+        if (insExpInput) {
+            const expDateStr = insExpInput.value;
+            const insCompSel = row.querySelector('.insurance-company-select');
+            const insCompId = insCompSel?.value || null;
+            const insCompName = (insCompId && insCompSel?.selectedIndex >= 0) ? insCompSel.options[insCompSel.selectedIndex].text : null;
+
+            insuranceExpiry = expDateStr;
+            insuranceCompanyId = insCompId;
+            insuranceCompanyName = insCompName;
+
+            serviceDetail = {
+                service_category: 'auto_insurance',
+                insurance_expiry_date: expDateStr,
+                ...(insCompId ? { insurance_company_id: insCompId } : {}),
+                ...(insCompName ? { insurance_company_name: insCompName } : {})
+            };
+
+            if (insCompName) paramBadges.push(insCompName);
+            if (expDateStr) {
+                paramBadges.push(`Exp: ${formatReadableDate(expDateStr)}`);
+                const invBaseD = getInvoiceBaseDate();
+                const expD = new Date(expDateStr + 'T00:00:00');
+                const rem1D = new Date(expD); rem1D.setDate(rem1D.getDate() - 20);
+                const rem2D = new Date(expD); rem2D.setDate(rem2D.getDate() - 1);
+                const d1 = Math.round((rem1D - invBaseD) / 86400000);
+                const d2 = Math.round((rem2D - invBaseD) / 86400000);
+                if (d1 > 0) {
+                    insuranceReminders.push({
+                        service_id: svcId,
+                        service_name: svcName,
+                        days_after: d1,
+                        scheduled_date: formatIsoDate(rem1D),
+                        insurance_expiry_date: expDateStr,
+                        template_name: 'insurancereminder',
+                    });
+                }
+                if (d2 > 0 && d2 !== d1) {
+                    insuranceReminders.push({
+                        service_id: svcId,
+                        service_name: svcName,
+                        days_after: d2,
+                        scheduled_date: formatIsoDate(rem2D),
+                        insurance_expiry_date: expDateStr,
+                        template_name: 'insurancereminder',
+                    });
+                }
+                autoReminderBadges.push(`Auto Insurance Alerts (-20d / -1d)`);
+            }
+        }
+
+        if (schemeId) {
+            paramBadges.push(`Scheme: ${schemeName}`);
+        }
+
+        let targetUid = editingGridUid;
+        if (!targetUid) {
+            gridServiceCounter++;
+            targetUid = `grid_${gridServiceCounter}`;
+        }
+
+        const itemObj = {
+            uid: targetUid,
+            catSlug,
+            catName,
+            serviceId: svcId,
+            serviceName: svcName,
+            slug,
+            rate,
+            qty,
+            discount,
+            schemeId,
+            schemeName,
+            validatedVoucherId,
+            voucherCode,
+            schemeStateSnapshot: rowSchemeState
+                ? {
+                    schemes: rowSchemeState.schemes || [],
+                    selectedSchemeId: rowSchemeState.selectedSchemeId || null,
+                    validatedVoucherId: rowSchemeState.validatedVoucherId || null,
+                    voucherCode: rowSchemeState.voucherCode || '',
+                }
+                : null,
+            serviceDetail,
+            batteries: batteriesSnapshot,
+            hasDetailing,
+            insuranceExpiry,
+            insuranceCompanyId,
+            insuranceCompanyName,
+            insuranceReminders,
+            reminderEnabled,
+            reminders: collectedReminders,
+            paramBadges,
+            autoReminderBadges,
+        };
+
+        if (editingGridUid) {
+            const idx = addedServices.findIndex(x => x.uid === editingGridUid);
+            if (idx !== -1) {
+                addedServices[idx] = itemObj;
+            } else {
+                addedServices.push(itemObj);
+            }
+        } else {
+            addedServices.push(itemObj);
+        }
+
+        resetComposer();
+        renderAddedServicesGrid();
+        updateWarrantyPdfGroupVisibility();
+        calculateTotals();
+        return true;
+    }
+
+    function cancelGridEdit() {
+        resetComposer();
+    }
+
+    function renderAddedServicesGrid() {
+        const wrap = document.getElementById('services_grid_wrapper');
+        const tbody = document.getElementById('services_grid_tbody');
+        const badge = document.getElementById('added_services_count_badge');
+        if (badge) {
+            badge.innerText = `${addedServices.length} Added`;
+        }
+        if (!wrap || !tbody) return;
+
+        if (addedServices.length === 0) {
+            wrap.style.display = 'none';
+            tbody.innerHTML = '';
+            return;
+        }
+
+        wrap.style.display = 'block';
+        tbody.innerHTML = addedServices.map((item, idx) => {
+            const lineTotal = Math.max(0, (item.rate * item.qty) - item.discount);
+            const paramsHtml = item.paramBadges.length
+                ? item.paramBadges.map(p => `<span class="grid-badge">${escapeHtml(p)}</span>`).join('')
+                : '<span style="color:#94a3b8;">-</span>';
+
+            const remParts = [];
+            if (item.reminders && item.reminders.length) {
+                item.reminders.forEach(r => {
+                    remParts.push(`<span class="grid-badge grid-badge-rem"><i class="ph ph-bell"></i> ${escapeHtml(formatReadableDate(r.date))} (${r.days}d)</span>`);
+                });
+            }
+            if (item.autoReminderBadges && item.autoReminderBadges.length) {
+                item.autoReminderBadges.forEach(a => {
+                    remParts.push(`<span class="grid-badge" style="background:#dcfce7; color:#166534;">${escapeHtml(a)}</span>`);
+                });
+            }
+            const remHtml = remParts.length ? remParts.join('') : '<span style="color:#94a3b8;">None</span>';
+
+            return `
+                <tr style="${editingGridUid === item.uid ? 'background:#eef2ff;' : ''}">
+                    <td style="font-weight:700; color:#64748b;">${idx + 1}</td>
+                    <td>
+                        <div style="font-weight:700; color:#0f172a;">${escapeHtml(item.serviceName)}</div>
+                        <div style="font-size:0.75rem; color:#64748b;">${escapeHtml(item.catName)}</div>
+                    </td>
+                    <td>${paramsHtml}</td>
+                    <td>${remHtml}</td>
+                    <td style="text-align:center; font-weight:600;">${item.qty}</td>
+                    <td style="text-align:right; font-weight:600; white-space:nowrap;">${CURRENCY}${item.rate.toFixed(2)}</td>
+                    <td style="text-align:right; color:#16a34a; font-weight:600; white-space:nowrap;">-${CURRENCY}${item.discount.toFixed(2)}</td>
+                    <td style="text-align:right; font-weight:800; color:#000080; white-space:nowrap;">${CURRENCY}${lineTotal.toFixed(2)}</td>
+                    <td style="text-align:center; white-space:nowrap;">
+                        <button type="button" class="grid-action-btn" title="Edit Service"
+                            style="background:#eef2ff; color:#000080; margin-right:4px;"
+                            onclick="editGridService('${item.uid}')">
+                            <i class="ph ph-pencil-simple"></i>
+                        </button>
+                        <button type="button" class="grid-action-btn" title="Remove Service"
+                            style="background:#fee2e2; color:#dc2626;"
+                            onclick="removeGridService('${item.uid}')">
+                            <i class="ph ph-trash"></i>
+                        </button>
+                    </td>
+                </tr>
+            `;
+        }).join('');
+    }
+
+    function editGridService(uid) {
+        const item = addedServices.find(x => x.uid === uid);
+        if (!item) return;
+
+        editingGridUid = uid;
+        initComposerRow(item.catSlug || '');
+        const row = document.getElementById('composer_row');
+        if (!row) return;
+
+        const titleEl = document.getElementById('composer_mode_title');
+        if (titleEl) titleEl.innerText = `Editing: ${item.serviceName}`;
+        const addBtn = document.getElementById('btn_add_to_grid');
+        if (addBtn) addBtn.innerHTML = '<i class="ph ph-check-circle"></i> <span>Update Service</span>';
+        const cancelBtn = document.getElementById('btn_cancel_grid_edit');
+        if (cancelBtn) cancelBtn.style.display = 'inline-block';
+
+        const sSel = row.querySelector('.service-select');
+        if (sSel && item.serviceId) {
+            if (![...sSel.options].some(o => String(o.value) === String(item.serviceId))) {
+                const extraOpt = document.createElement('option');
+                extraOpt.value = item.serviceId;
+                extraOpt.dataset.rate = String(item.rate || 0);
+                extraOpt.dataset.slug = item.slug || '';
+                extraOpt.text = `${item.serviceName} (${CURRENCY}${item.rate.toFixed(2)})`;
+                sSel.appendChild(extraOpt);
+            }
+            sSel.value = item.serviceId;
+            onServiceSelected('composer_row');
+        }
+
+        row.querySelector('.service-rate').value = parseFloat(item.rate || 0).toFixed(2);
+        row.querySelector('.service-qty').value = item.qty || 1;
+        row.querySelector('.service-discount').value = parseFloat(item.discount || 0).toFixed(2);
+
+        if (item.schemeStateSnapshot) {
+            rowSchemesMap['composer_row'] = {
+                schemes: item.schemeStateSnapshot.schemes || [],
+                selectedSchemeId: item.schemeStateSnapshot.selectedSchemeId || null,
+                validatedVoucherId: item.schemeStateSnapshot.validatedVoucherId || null,
+                voucherCode: item.schemeStateSnapshot.voucherCode || '',
+            };
+            renderSchemesForRow('composer_row');
+        }
+
+        if (item.batteries && item.batteries.length) {
+            rowBatteriesMap['composer_row'] = item.batteries.map(b => ({ ...b }));
+            renderRowBatteries('composer_row');
+        }
+
+        const sd = item.serviceDetail;
+        if (sd) {
+            if (sd.odometer_at_service && row.querySelector('.oil-odometer')) row.querySelector('.oil-odometer').value = sd.odometer_at_service;
+            if (sd.next_oil_change_km && row.querySelector('.oil-next-km')) row.querySelector('.oil-next-km').value = sd.next_oil_change_km;
+            if (sd.odometer_at_service && row.querySelector('.tyre-odometer')) row.querySelector('.tyre-odometer').value = sd.odometer_at_service;
+            if (sd.next_tyre_change_km && row.querySelector('.tyre-next-km')) row.querySelector('.tyre-next-km').value = sd.next_tyre_change_km;
+            if (row.querySelector('.alignment-done-chk')) row.querySelector('.alignment-done-chk').checked = Boolean(sd.alignment_done);
+            if (row.querySelector('.balancing-done-chk')) row.querySelector('.balancing-done-chk').checked = Boolean(sd.balancing_done);
+            if (sd.alignment_notes && row.querySelector('.alignment-notes')) row.querySelector('.alignment-notes').value = sd.alignment_notes;
+            if (sd.odometer_at_service && row.querySelector('.alignment-odometer')) row.querySelector('.alignment-odometer').value = sd.odometer_at_service;
+            if (sd.next_alignment_km && row.querySelector('.alignment-next-km')) row.querySelector('.alignment-next-km').value = sd.next_alignment_km;
+            if (sd.smoke_test_period_months && row.querySelector('.smoke-validity-select')) {
+                const smokeSel = row.querySelector('.smoke-validity-select');
+                const targetVal = String(sd.smoke_test_period_months);
+                if (![...smokeSel.options].some(o => o.value === targetVal)) {
+                    const m = parseInt(targetVal) || 12;
+                    const d = (m % 12 === 0) ? (m / 12) * 365 : m * 30;
+                    const lbl = (m % 12 === 0) ? `${m / 12} Year${m / 12 === 1 ? '' : 's'}` : `${m} Month${m === 1 ? '' : 's'}`;
+                    const extraOpt = document.createElement('option');
+                    extraOpt.value = targetVal;
+                    extraOpt.dataset.days = String(d);
+                    extraOpt.text = lbl;
+                    smokeSel.appendChild(extraOpt);
+                }
+                smokeSel.value = targetVal;
+                updateSmokeTestPreview('composer_row');
+            }
+            if (sd.odometer_at_service && row.querySelector('.smoke-odometer')) row.querySelector('.smoke-odometer').value = sd.odometer_at_service;
+            if (sd.warranty_value && row.querySelector('.detailing-warranty-value')) row.querySelector('.detailing-warranty-value').value = sd.warranty_value;
+            if (sd.warranty_unit && row.querySelector('.detailing-warranty-unit')) row.querySelector('.detailing-warranty-unit').value = sd.warranty_unit;
+            if (sd.insurance_company_id && row.querySelector('.insurance-company-select')) row.querySelector('.insurance-company-select').value = sd.insurance_company_id;
+            if (sd.insurance_expiry_date && row.querySelector('.insurance-expiry-input')) {
+                row.querySelector('.insurance-expiry-input').value = sd.insurance_expiry_date;
+                updateInsuranceReminderPreview('composer_row');
+            }
+        }
+
+        // Restore per-service reminders
+        const remRows = document.getElementById('composer_reminder_rows');
+        if (remRows) remRows.innerHTML = '';
+        if (item.reminderEnabled && item.reminders && item.reminders.length > 0) {
+            setComposerReminderEnabled(true, item.reminders[0].days, document.getElementById('composer_reminder_req_badge')?.style.display !== 'none');
+            if (remRows) {
+                remRows.innerHTML = '';
+                item.reminders.forEach(r => addComposerReminderRow(r.days, r.date));
+            }
+        } else {
+            setComposerReminderEnabled(false, 90, false);
+        }
+
+        calculateRowLineTotal('composer_row');
+        renderAddedServicesGrid();
+        row.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    }
+
+    function removeGridService(uid) {
+        addedServices = addedServices.filter(x => x.uid !== uid);
+        if (editingGridUid === uid) {
+            resetComposer();
+        }
+        renderAddedServicesGrid();
+        updateWarrantyPdfGroupVisibility();
+        calculateTotals();
     }
 
     function renderOilCategory(rowId, box) {
@@ -3219,14 +4055,6 @@
         }
     }
 
-    function autoCheckReminderIfLocked() {
-        const chk = document.getElementById('add_custom_reminders_checkbox');
-        if (!chk.checked) {
-            chk.checked = true;
-            toggleCustomRemindersCard(chk);
-        }
-    }
-
     let reminderCounter = 0;
     function addReminderRow(defaultDays = 90) {
         reminderCounter++;
@@ -3320,38 +4148,29 @@
         const summaryItemsList = document.getElementById('bill_summary_items_list');
         summaryItemsList.innerHTML = '';
 
-        // 1. Process Services
-        document.querySelectorAll('#service_rows_container .service-row-card').forEach(row => {
-            const sel = row.querySelector('.service-select');
-            const sName = sel.options[sel.selectedIndex]?.text.split(' (')[0] || '';
-            const rate = parseFloat(row.querySelector('.service-rate')?.value) || 0;
-            const qty = parseFloat(row.querySelector('.service-qty')?.value) || 1;
-            const disc = parseFloat(row.querySelector('.service-discount')?.value) || 0;
+        // 1. Process Added Services from Grid
+        addedServices.forEach(item => {
+            const sLineGross = item.rate * item.qty;
+            subtotalServices += sLineGross;
+            servicesDiscount += item.discount;
 
-            if (sel.value) {
-                const sLineGross = rate * qty;
-                subtotalServices += sLineGross;
-                servicesDiscount += disc;
+            const itemDiv = document.createElement('div');
+            itemDiv.className = 'summary-line';
+            itemDiv.innerHTML = `
+                <span>${escapeHtml(item.serviceName)}${item.qty > 1 ? ` (x${item.qty})` : ''}</span>
+                <span>${CURRENCY}${sLineGross.toFixed(2)}</span>
+            `;
+            summaryItemsList.appendChild(itemDiv);
 
-                // Add itemized row to summary
-                const itemDiv = document.createElement('div');
-                itemDiv.className = 'summary-line';
-                itemDiv.innerHTML = `
-                    <span>${sName}${qty > 1 ? ` (x${qty})` : ''}</span>
-                    <span>${CURRENCY}${sLineGross.toFixed(2)}</span>
+            if (item.discount > 0) {
+                const discDiv = document.createElement('div');
+                discDiv.className = 'summary-line';
+                discDiv.style.color = '#10b981';
+                discDiv.innerHTML = `
+                    <span style="padding-left:10px;">↳ Discount (${escapeHtml(item.serviceName)})</span>
+                    <span>-${CURRENCY}${item.discount.toFixed(2)}</span>
                 `;
-                summaryItemsList.appendChild(itemDiv);
-
-                if (disc > 0) {
-                    const discDiv = document.createElement('div');
-                    discDiv.className = 'summary-line';
-                    discDiv.style.color = '#10b981';
-                    discDiv.innerHTML = `
-                        <span style="padding-left:10px;">↳ Discount (${sName})</span>
-                        <span>-${CURRENCY}${disc.toFixed(2)}</span>
-                    `;
-                    summaryItemsList.appendChild(discDiv);
-                }
+                summaryItemsList.appendChild(discDiv);
             }
         });
 
@@ -3525,206 +4344,57 @@
             return;
         }
 
-        const serviceRows = document.querySelectorAll('#service_rows_container .service-row-card');
-        const hasValidCustomReminder = document.getElementById('add_custom_reminders_checkbox').checked &&
-            Array.from(document.querySelectorAll('#reminders_container .reminder-days-input'))
-                .some(inp => (parseInt(inp.value) || 0) > 0);
+        const composerPendingSvc = document.querySelector('#composer_row .service-select')?.value || '';
+        if (composerPendingSvc) {
+            if (addedServices.length === 0) {
+                alert('Please click "Add to Grid" to add the selected service before saving.');
+                document.getElementById('btn_add_to_grid')?.focus();
+                return;
+            }
+            if (!confirm('You have an un-added service in the service form. Save invoice without adding it?')) {
+                return;
+            }
+        }
 
         const servicesPayload = [];
         const insuranceReminders = [];
+        const perServiceReminders = [];
         let hasDetailing = false;
         let primarySchemeId = null;
         let primaryVoucherId = null;
 
-        for (const row of serviceRows) {
-            const sel = row.querySelector('.service-select');
-            const svcId = sel.value;
-            if (!svcId) continue;
-
-            const opt = sel.options[sel.selectedIndex];
-            const slug = (opt?.getAttribute('data-slug') || '').toLowerCase();
-            const svcName = opt?.text.split(' (')[0] || '';
-            const sNameLower = svcName.toLowerCase();
-            const rate = parseFloat(row.querySelector('.service-rate').value) || 0;
-            const qty = parseFloat(row.querySelector('.service-qty')?.value) || 1;
-            const discount = parseFloat(row.querySelector('.service-discount').value) || 0;
-
-            // Validate Scheme Voucher if selected
-            const rowSchemeState = rowSchemesMap[row.id];
-            if (rowSchemeState && rowSchemeState.selectedSchemeId) {
-                if (!primarySchemeId) primarySchemeId = rowSchemeState.selectedSchemeId;
-                const scObj = rowSchemeState.schemes.find(s => String(s.id) === String(rowSchemeState.selectedSchemeId));
-                if (scObj && scObj.scheme_type === 'Voucher') {
-                    if (!rowSchemeState.validatedVoucherId) {
-                        alert(`Please validate the voucher for "${svcName}" before saving.`);
-                        return;
-                    }
-                    if (!primaryVoucherId) primaryVoucherId = rowSchemeState.validatedVoucherId;
-                }
-            }
+        for (const item of addedServices) {
+            if (item.schemeId && !primarySchemeId) primarySchemeId = item.schemeId;
+            if (item.validatedVoucherId && !primaryVoucherId) primaryVoucherId = item.validatedVoucherId;
+            if (item.hasDetailing) hasDetailing = true;
 
             const svcItem = {
-                id: svcId,
-                name: svcName,
-                rate: rate,
-                qty: qty,
-                discount: discount
+                id: item.serviceId,
+                name: item.serviceName,
+                rate: item.rate,
+                qty: item.qty,
+                discount: item.discount,
+                ...(item.serviceDetail ? { service_detail: item.serviceDetail } : {}),
             };
 
-            const oilOdo = row.querySelector('.oil-odometer');
-            if (oilOdo || slug === 'oil_change' || sNameLower.includes('oil')) {
-                const odoVal = parseInt(oilOdo?.value) || 0;
-                const nextOilVal = parseInt(row.querySelector('.oil-next-km')?.value) || 0;
-                if (oilChangeOdometerRequired) {
-                    if (odoVal <= 0) {
-                        alert('Please enter Current Odometer (KM) for Oil Change.');
-                        return;
-                    }
-                    if (nextOilVal <= 0) {
-                        alert('Please enter Next Oil Change Due (KM) for Oil Change.');
-                        return;
-                    }
-                }
-                if (oilChangeReminderRequired && !hasValidCustomReminder) {
-                    alert('Please enter at least one valid Custom Reminder Day for Oil Change.');
-                    return;
-                }
-                svcItem.service_detail = {
-                    service_category: 'oil_change',
-                    type: 'oil_change',
-                    odometer_at_service: odoVal || null,
-                    odometer: odoVal || null,
-                    next_oil_change_km: nextOilVal || null
-                };
-            }
-
-            const tyreOdo = row.querySelector('.tyre-odometer');
-            if (tyreOdo || slug === 'tyre_change' || sNameLower.includes('tyre')) {
-                const odoVal = parseInt(tyreOdo?.value) || 0;
-                const nextTyreKm = parseInt(row.querySelector('.tyre-next-km')?.value) || 0;
-                if (odoVal <= 0) {
-                    alert('Please enter Current Odometer (KM) for Tyre Service.');
-                    return;
-                }
-                if (nextTyreKm <= 0) {
-                    alert('Please enter Next Tyre Change Due (KM) for Tyre Service.');
-                    return;
-                }
-                svcItem.service_detail = {
-                    service_category: 'tyre_change',
-                    type: 'tyre_change',
-                    odometer_at_service: odoVal,
-                    odometer: odoVal,
-                    next_tyre_change_km: nextTyreKm
-                };
-            }
-
-            const alignDoneChk = row.querySelector('.alignment-done-chk');
-            const balDoneChk = row.querySelector('.balancing-done-chk');
-            const alignOdo = row.querySelector('.alignment-odometer');
-            if (alignOdo || alignDoneChk || balDoneChk) {
-                const isBalancingOnly = !alignOdo;
-                const odoVal = parseInt(alignOdo?.value) || 0;
-                const nextAlignKm = parseInt(row.querySelector('.alignment-next-km')?.value) || 0;
-                if (!isBalancingOnly) {
-                    if (odoVal <= 0) {
-                        alert('Please enter Current Odometer (KM) for Wheel Alignment.');
-                        return;
-                    }
-                    if (nextAlignKm <= 0) {
-                        alert('Please enter Next Alignment Due (KM) for Wheel Alignment.');
-                        return;
-                    }
-                    if (!hasValidCustomReminder) {
-                        alert('Please enter at least one valid Custom Reminder Day for Wheel Alignment.');
-                        return;
-                    }
-                }
-                svcItem.service_detail = {
-                    service_category: 'wheel_alignment',
-                    type: 'wheel_alignment',
-                    alignment_done: alignDoneChk ? alignDoneChk.checked : !isBalancingOnly,
-                    balancing_done: balDoneChk ? balDoneChk.checked : isBalancingOnly,
-                    alignment_notes: row.querySelector('.alignment-notes')?.value || '',
-                    odometer_at_service: odoVal || null,
-                    odometer: odoVal || null,
-                    next_alignment_km: nextAlignKm || null
-                };
-            }
-
-            const smokeOdo = row.querySelector('.smoke-odometer');
-            const smokeValidity = row.querySelector('.smoke-validity-select');
-            if (smokeOdo || smokeValidity) {
-                const odoVal = parseInt(smokeOdo?.value) || 0;
-                svcItem.service_detail = {
-                    service_category: 'smoke_test',
-                    type: 'smoke_test',
-                    smoke_test_period_months: parseInt(smokeValidity?.value) || 12,
-                    odometer_at_service: odoVal,
-                    odometer: odoVal
-                };
-            }
-
-            const battList = rowBatteriesMap[row.id];
-            if (battList && battList.length > 0) {
-                svcItem.service_detail = {
-                    service_category: 'battery_change',
-                    type: 'battery_change',
-                    battery_id: battList[0].id,
-                    warranty: parseFloat(battList[0].warranty) || 1.0,
-                    battery_items: battList
-                };
-            }
-
-            const detailWarrantyVal = row.querySelector('.detailing-warranty-value');
-            if (detailWarrantyVal) {
-                hasDetailing = true;
-                const wVal = parseInt(detailWarrantyVal.value) || 1;
-                const wUnit = row.querySelector('.detailing-warranty-unit')?.value || 'year';
-                svcItem.service_detail = {
-                    service_category: 'car_detailing',
-                    type: 'detailing',
-                    warranty_value: wVal,
-                    warranty_unit: wUnit,
-                    warranty_years: wUnit === 'year' ? wVal : parseFloat((wVal / 12).toFixed(2))
-                };
-            }
-
-            const insExpInput = row.querySelector('.insurance-expiry-input');
-            if (insExpInput) {
-                const expDateStr = insExpInput.value;
-                const insCompSel = row.querySelector('.insurance-company-select');
-                const insCompId = insCompSel?.value || null;
-                const insCompName = (insCompId && insCompSel?.selectedIndex >= 0) ? insCompSel.options[insCompSel.selectedIndex].text : null;
-
+            if (item.insuranceExpiry) {
                 svcItem.service_category = 'auto_insurance';
-                svcItem.insurance_expiry_date = expDateStr;
-                if (insCompId) svcItem.insurance_company_id = insCompId;
-                if (insCompName) svcItem.insurance_company_name = insCompName;
-
-                svcItem.service_detail = {
-                    service_category: 'auto_insurance',
-                    insurance_expiry_date: expDateStr,
-                    ...(insCompId ? { insurance_company_id: insCompId } : {}),
-                    ...(insCompName ? { insurance_company_name: insCompName } : {})
-                };
-
-                if (expDateStr) {
-                    const invBaseStr = document.getElementById('invoice_date_input').value;
-                    const invBaseD = invBaseStr ? new Date(invBaseStr + 'T00:00:00') : new Date();
-                    const expD = new Date(expDateStr + 'T00:00:00');
-                    const rem1D = new Date(expD); rem1D.setDate(rem1D.getDate() - 20);
-                    const rem2D = new Date(expD); rem2D.setDate(rem2D.getDate() - 1);
-                    const toIso = (dt) => `${dt.getFullYear()}-${String(dt.getMonth() + 1).padStart(2, '0')}-${String(dt.getDate()).padStart(2, '0')}`;
-                    const d1 = Math.round((rem1D - invBaseD) / 86400000);
-                    const d2 = Math.round((rem2D - invBaseD) / 86400000);
-                    if (d1 > 0) {
-                        insuranceReminders.push({ days_after: d1, scheduled_date: toIso(rem1D), insurance_expiry_date: expDateStr, template_name: 'insurancereminder' });
-                    }
-                    if (d2 > 0 && d2 !== d1) {
-                        insuranceReminders.push({ days_after: d2, scheduled_date: toIso(rem2D), insurance_expiry_date: expDateStr, template_name: 'insurancereminder' });
-                    }
-                }
+                svcItem.insurance_expiry_date = item.insuranceExpiry;
+                if (item.insuranceCompanyId) svcItem.insurance_company_id = item.insuranceCompanyId;
+                if (item.insuranceCompanyName) svcItem.insurance_company_name = item.insuranceCompanyName;
+            }
+            if (item.insuranceReminders && item.insuranceReminders.length) {
+                item.insuranceReminders.forEach(ir => insuranceReminders.push(ir));
+            }
+            if (item.reminderEnabled && item.reminders && item.reminders.length) {
+                item.reminders.forEach(r => {
+                    perServiceReminders.push({
+                        service_id: item.serviceId,
+                        service_name: item.serviceName,
+                        days_after: r.days,
+                        scheduled_date: r.date,
+                    });
+                });
             }
 
             servicesPayload.push(svcItem);
@@ -3781,20 +4451,19 @@
             return;
         }
 
-        // Custom reminders payload + insurance reminders
+        // Per-service reminders + legacy custom reminders + insurance reminders
         const remindersPayload = [];
-        if (document.getElementById('add_custom_reminders_checkbox').checked) {
+        perServiceReminders.forEach(pr => remindersPayload.push(pr));
+        if (document.getElementById('add_custom_reminders_checkbox')?.checked) {
+            const baseD = getInvoiceBaseDate();
             document.querySelectorAll('#reminders_container .reminder-days-input').forEach(input => {
                 const days = parseInt(input.value) || 0;
                 if (days > 0) {
-                    const targetDate = new Date();
+                    const targetDate = new Date(baseD);
                     targetDate.setDate(targetDate.getDate() + days);
-                    const y = targetDate.getFullYear();
-                    const m = String(targetDate.getMonth() + 1).padStart(2, '0');
-                    const d = String(targetDate.getDate()).padStart(2, '0');
                     remindersPayload.push({
                         days_after: days,
-                        scheduled_date: `${y}-${m}-${d}`,
+                        scheduled_date: formatIsoDate(targetDate),
                         template_name: 'servicesreminder'
                     });
                 }
@@ -4175,14 +4844,17 @@
             });
         }
 
-        // Reminders
-        if ((editInvoiceData.reminder_days || []).length > 0) {
+        // Unassigned legacy Reminders (if any)
+        const legacyRemDays = editInvoiceData.reminder_days || [];
+        const remCard = document.getElementById('reminders_card');
+        if (legacyRemDays.length > 0) {
+            if (remCard) remCard.style.display = 'block';
             const remChk = document.getElementById('add_custom_reminders_checkbox');
             remChk.checked = true;
             document.getElementById('reminders_container').style.display = 'block';
             document.getElementById('btn_add_reminder_row').style.display = 'inline-flex';
             document.getElementById('reminders_container').innerHTML = '';
-            editInvoiceData.reminder_days.forEach(d => addReminderRow(d));
+            legacyRemDays.forEach(d => addReminderRow(d));
         }
 
         // Payment & Collected
@@ -4203,68 +4875,90 @@
             editInvoiceData.branch_id || '',
             isDirect,
             () => {
+                addedServices = [];
+                editingGridUid = null;
                 const svcs = editInvoiceData.services || [];
-                if (svcs.length === 0) {
-                    addServiceRow();
-                } else {
-                    svcs.forEach(sv => {
-                        const catSlug = sv.service_type_slug || '';
-                        addServiceRow(catSlug);
-                        const row = document.getElementById('service_rows_container').lastElementChild;
-                        if (!row) return;
-                        const sSel = row.querySelector('.service-select');
-                        if (sSel && sv.id) {
-                            sSel.value = sv.id;
-                            onServiceSelected(row.id);
+                svcs.forEach(sv => {
+                    const catSlug = sv.service_type_slug || '';
+                    initComposerRow(catSlug);
+                    const row = document.getElementById('composer_row');
+                    if (!row) return;
+                    const sSel = row.querySelector('.service-select');
+                    if (sSel && sv.id) {
+                        if (![...sSel.options].some(o => String(o.value) === String(sv.id))) {
+                            const extraOpt = document.createElement('option');
+                            extraOpt.value = sv.id;
+                            extraOpt.dataset.rate = String(sv.rate || 0);
+                            extraOpt.dataset.slug = catSlug;
+                            extraOpt.text = `${sv.name || 'Service'} (${CURRENCY}${parseFloat(sv.rate || 0).toFixed(2)})`;
+                            sSel.appendChild(extraOpt);
                         }
-                        row.querySelector('.service-rate').value = parseFloat(sv.rate || 0).toFixed(2);
-                        const qtyInp = row.querySelector('.service-qty');
-                        if (qtyInp) qtyInp.value = sv.qty || 1;
-                        row.querySelector('.service-discount').value = parseFloat(sv.discount || 0).toFixed(2);
+                        sSel.value = sv.id;
+                        onServiceSelected('composer_row');
+                    }
+                    row.querySelector('.service-rate').value = parseFloat(sv.rate || 0).toFixed(2);
+                    const qtyInp = row.querySelector('.service-qty');
+                    if (qtyInp) qtyInp.value = sv.qty || 1;
+                    row.querySelector('.service-discount').value = parseFloat(sv.discount || 0).toFixed(2);
 
-                        const sd = sv.service_detail;
-                        if (sd) {
-                            if (sd.odometer_at_service && row.querySelector('.oil-odometer')) {
-                                row.querySelector('.oil-odometer').value = sd.odometer_at_service;
-                            }
-                            if (sd.next_oil_change_km && row.querySelector('.oil-next-km')) {
-                                row.querySelector('.oil-next-km').value = sd.next_oil_change_km;
-                            }
-                            if (sd.odometer_at_service && row.querySelector('.tyre-odometer')) row.querySelector('.tyre-odometer').value = sd.odometer_at_service;
-                            if (sd.next_tyre_change_km && row.querySelector('.tyre-next-km')) row.querySelector('.tyre-next-km').value = sd.next_tyre_change_km;
-                            if (row.querySelector('.alignment-done-chk')) row.querySelector('.alignment-done-chk').checked = Boolean(sd.alignment_done);
-                            if (row.querySelector('.balancing-done-chk')) row.querySelector('.balancing-done-chk').checked = Boolean(sd.balancing_done);
-                            if (sd.alignment_notes && row.querySelector('.alignment-notes')) row.querySelector('.alignment-notes').value = sd.alignment_notes;
-                            if (sd.odometer_at_service && row.querySelector('.alignment-odometer')) row.querySelector('.alignment-odometer').value = sd.odometer_at_service;
-                            if (sd.next_alignment_km && row.querySelector('.alignment-next-km')) row.querySelector('.alignment-next-km').value = sd.next_alignment_km;
-                            if (sd.smoke_test_period_months && row.querySelector('.smoke-validity-select')) {
-                                const smokeSel = row.querySelector('.smoke-validity-select');
-                                const targetVal = String(sd.smoke_test_period_months);
-                                if (![...smokeSel.options].some(o => o.value === targetVal)) {
-                                    const m = parseInt(targetVal) || 12;
-                                    const d = (m % 12 === 0) ? (m / 12) * 365 : m * 30;
-                                    const lbl = (m % 12 === 0) ? `${m / 12} Year${m / 12 === 1 ? '' : 's'}` : `${m} Month${m === 1 ? '' : 's'}`;
-                                    const extraOpt = document.createElement('option');
-                                    extraOpt.value = targetVal;
-                                    extraOpt.dataset.days = String(d);
-                                    extraOpt.textContent = lbl;
-                                    smokeSel.appendChild(extraOpt);
-                                }
-                                smokeSel.value = targetVal;
-                                updateSmokeTestPreview(row.id);
-                            }
-                            if (sd.odometer_at_service && row.querySelector('.smoke-odometer')) row.querySelector('.smoke-odometer').value = sd.odometer_at_service;
-                            if (sd.warranty_value && row.querySelector('.detailing-warranty-value')) row.querySelector('.detailing-warranty-value').value = sd.warranty_value;
-                            if (sd.warranty_unit && row.querySelector('.detailing-warranty-unit')) row.querySelector('.detailing-warranty-unit').value = sd.warranty_unit;
-                            if (sd.insurance_company_id && row.querySelector('.insurance-company-select')) row.querySelector('.insurance-company-select').value = sd.insurance_company_id;
-                            if (sd.insurance_expiry_date && row.querySelector('.insurance-expiry-input')) {
-                                row.querySelector('.insurance-expiry-input').value = sd.insurance_expiry_date;
-                                updateInsuranceReminderPreview(row.id);
-                            }
+                    const sd = sv.service_detail;
+                    if (sd) {
+                        if (sd.odometer_at_service && row.querySelector('.oil-odometer')) {
+                            row.querySelector('.oil-odometer').value = sd.odometer_at_service;
                         }
-                        calculateRowLineTotal(row.id);
-                    });
-                }
+                        if (sd.next_oil_change_km && row.querySelector('.oil-next-km')) {
+                            row.querySelector('.oil-next-km').value = sd.next_oil_change_km;
+                        }
+                        if (sd.odometer_at_service && row.querySelector('.tyre-odometer')) row.querySelector('.tyre-odometer').value = sd.odometer_at_service;
+                        if (sd.next_tyre_change_km && row.querySelector('.tyre-next-km')) row.querySelector('.tyre-next-km').value = sd.next_tyre_change_km;
+                        if (row.querySelector('.alignment-done-chk')) row.querySelector('.alignment-done-chk').checked = Boolean(sd.alignment_done);
+                        if (row.querySelector('.balancing-done-chk')) row.querySelector('.balancing-done-chk').checked = Boolean(sd.balancing_done);
+                        if (sd.alignment_notes && row.querySelector('.alignment-notes')) row.querySelector('.alignment-notes').value = sd.alignment_notes;
+                        if (sd.odometer_at_service && row.querySelector('.alignment-odometer')) row.querySelector('.alignment-odometer').value = sd.odometer_at_service;
+                        if (sd.next_alignment_km && row.querySelector('.alignment-next-km')) row.querySelector('.alignment-next-km').value = sd.next_alignment_km;
+                        if (sd.smoke_test_period_months && row.querySelector('.smoke-validity-select')) {
+                            const smokeSel = row.querySelector('.smoke-validity-select');
+                            const targetVal = String(sd.smoke_test_period_months);
+                            if (![...smokeSel.options].some(o => o.value === targetVal)) {
+                                const m = parseInt(targetVal) || 12;
+                                const d = (m % 12 === 0) ? (m / 12) * 365 : m * 30;
+                                const lbl = (m % 12 === 0) ? `${m / 12} Year${m / 12 === 1 ? '' : 's'}` : `${m} Month${m === 1 ? '' : 's'}`;
+                                const extraOpt = document.createElement('option');
+                                extraOpt.value = targetVal;
+                                extraOpt.dataset.days = String(d);
+                                extraOpt.textContent = lbl;
+                                smokeSel.appendChild(extraOpt);
+                            }
+                            smokeSel.value = targetVal;
+                            updateSmokeTestPreview('composer_row');
+                        }
+                        if (sd.odometer_at_service && row.querySelector('.smoke-odometer')) row.querySelector('.smoke-odometer').value = sd.odometer_at_service;
+                        if (sd.warranty_value && row.querySelector('.detailing-warranty-value')) row.querySelector('.detailing-warranty-value').value = sd.warranty_value;
+                        if (sd.warranty_unit && row.querySelector('.detailing-warranty-unit')) row.querySelector('.detailing-warranty-unit').value = sd.warranty_unit;
+                        if (sd.insurance_company_id && row.querySelector('.insurance-company-select')) row.querySelector('.insurance-company-select').value = sd.insurance_company_id;
+                        if (sd.insurance_expiry_date && row.querySelector('.insurance-expiry-input')) {
+                            row.querySelector('.insurance-expiry-input').value = sd.insurance_expiry_date;
+                            updateInsuranceReminderPreview('composer_row');
+                        }
+                    }
+
+                    // Restore per-service reminders attached to this service
+                    const svRems = sv.reminders || [];
+                    if (svRems.length > 0) {
+                        setComposerReminderEnabled(true, svRems[0].days || 90, false);
+                        const remRows = document.getElementById('composer_reminder_rows');
+                        if (remRows) {
+                            remRows.innerHTML = '';
+                            svRems.forEach(r => addComposerReminderRow(r.days, r.date));
+                        }
+                    } else {
+                        setComposerReminderEnabled(false, 90, false);
+                    }
+
+                    calculateRowLineTotal('composer_row');
+                    addOrUpdateServiceGridItem(true);
+                });
+                resetComposer();
                 if (editInvoiceData.tax_amount === 0) {
                     const applyTaxCb = document.getElementById('apply_tax_checkbox');
                     if (applyTaxCb) {

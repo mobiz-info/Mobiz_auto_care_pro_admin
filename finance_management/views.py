@@ -3725,11 +3725,37 @@ def invoice_create(request):
                         })
                 last_rcpt = edit_inv.receipts.filter(is_deleted=False).order_by('-date_added').first()
                 rem_days = []
+                unassigned_rem_days = []
                 for rp in edit_inv.reminder_plans.filter(is_deleted=False).order_by('reminder_no', 'scheduled_date'):
                     if (rp.template_name or '') not in ('insurancereminder', 'smoketest') and rp.scheduled_date and edit_inv.date:
                         d_after = (rp.scheduled_date - edit_inv.date).days
                         if d_after > 0:
                             rem_days.append(d_after)
+                            matched_svc = None
+                            rp_svc_id = str(rp.reminder.service_id) if (rp.reminder and rp.reminder.service_id) else ''
+                            if rp_svc_id:
+                                matched_svc = next((sv for sv in edit_services if sv.get('id') == rp_svc_id), None)
+                            if not matched_svc and rp.template_name:
+                                t_low = rp.template_name.lower()
+                                matched_svc = next(
+                                    (
+                                        sv for sv in edit_services
+                                        if (
+                                            (t_low == 'oilreminder' and ('oil' in (sv.get('service_type_slug') or '').lower() or 'oil' in (sv.get('name') or '').lower()))
+                                            or (t_low == 'wheelalignment' and ('align' in (sv.get('service_type_slug') or '').lower() or 'align' in (sv.get('name') or '').lower()))
+                                            or (t_low == 'batteryservice' and ('battery' in (sv.get('service_type_slug') or '').lower() or 'battery' in (sv.get('name') or '').lower()))
+                                        )
+                                    ),
+                                    None,
+                                )
+                            if matched_svc:
+                                matched_svc.setdefault('reminders', []).append({
+                                    'days': d_after,
+                                    'date': str(rp.scheduled_date),
+                                    'template_name': rp.template_name or '',
+                                })
+                            else:
+                                unassigned_rem_days.append(d_after)
                 v_obj = edit_inv.vehicle
                 edit_invoice_data = {
                     'id': str(edit_inv.id),
@@ -3769,7 +3795,7 @@ def invoice_create(request):
                     'services': edit_services,
                     'extras': edit_extras,
                     'trading_items': edit_trading,
-                    'reminder_days': rem_days,
+                    'reminder_days': unassigned_rem_days,
                 }
     
     company_taxes = []
