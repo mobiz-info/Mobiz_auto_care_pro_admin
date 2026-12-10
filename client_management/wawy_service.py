@@ -2,21 +2,33 @@
 
 from __future__ import annotations
 
+import html as html_lib
 import http.cookiejar
 import re
 import urllib.error
 import urllib.parse
 import urllib.request
-from datetime import date, datetime, timedelta
+from datetime import date, timedelta
 from typing import Any
 
-from bs4 import BeautifulSoup
 from django.core.cache import cache
 from django.utils import timezone
 
 
 class WawyClientError(Exception):
     """Raised when Wawy authentication, network request, or parsing fails."""
+
+
+def _strip_tags(raw_html: str, preserve_breaks: bool = False) -> str:
+    text = raw_html or ''
+    if preserve_breaks:
+        text = re.sub(r'<br\s*/?>', '\n', text, flags=re.I)
+    text = re.sub(r'<[^>]+>', ' ' if not preserve_breaks else '', text)
+    text = html_lib.unescape(text)
+    if preserve_breaks:
+        lines = [re.sub(r'[ \t]+', ' ', line).strip() for line in text.splitlines()]
+        return '\n'.join(line for line in lines if line)
+    return re.sub(r'\s+', ' ', text).strip()
 
 
 def get_user_whatsapp_setting(user, company_id: str | None = None):
@@ -112,15 +124,24 @@ def _create_wawy_opener(setting, timeout: int = 15):
 def _parse_balance_from_dashboard(dash_html: str) -> dict[str, Any]:
     """Parse Credit Balance table (whatsapp_offl & other routes) from Wawy dashboard HTML."""
     balances: dict[str, dict[str, str]] = {}
-    soup = BeautifulSoup(dash_html, 'html.parser')
-    table = soup.select_one('table.my-acc')
-    if table:
-        for row in table.select('tbody tr'):
-            cells = [c.get_text(' ', strip=True) for c in row.find_all('td')]
-            if len(cells) >= 2:
-                route_key = cells[0].strip()
-                bal_val = cells[1].strip()
-                validity = cells[2].strip() if len(cells) >= 3 else ''
+    table_match = re.search(
+        r"<table\b[^>]*class=['\"][^'\"]*my-acc[^'\"]*['\"][^>]*>([\s\S]*?)</table>",
+        dash_html,
+        re.I,
+    )
+    if not table_match:
+        return balances
+
+    tbody_match = re.search(r'<tbody\b[^>]*>([\s\S]*?)</tbody>', table_match.group(1), re.I)
+    tbody_html = tbody_match.group(1) if tbody_match else table_match.group(1)
+
+    for row_chunk in re.split(r'<tr\b[^>]*>', tbody_html, flags=re.I):
+        tds = re.findall(r'<td\b[^>]*>([\s\S]*?)</td>', row_chunk, flags=re.I)
+        if len(tds) >= 2:
+            route_key = _strip_tags(tds[0])
+            bal_val = _strip_tags(tds[1])
+            validity = _strip_tags(tds[2]) if len(tds) >= 3 else ''
+            if route_key:
                 balances[route_key.lower()] = {
                     'route': route_key,
                     'balance': bal_val,
@@ -147,21 +168,21 @@ def fetch_wawy_balance(setting, force_refresh: bool = False, cache_ttl: int = 30
 
     wa_entry = balances.get('whatsapp_offl')
     if not wa_entry:
-        # Fallback: inspect detailed balance view
         try:
             bal_html = opener.open(
                 f'{base_url}/processes/linkcheck/newviewbalance_l.php',
                 data=b'myparams=0',
                 timeout=15,
             ).read().decode('utf-8', errors='ignore')
-            soup = BeautifulSoup(bal_html, 'html.parser')
-            for grp in soup.select('.input-group'):
-                addon = grp.select_one('.input-group-addon')
-                inp = grp.select_one('input')
-                if addon and inp and addon.get_text(strip=True).lower() == 'whatsapp_offl':
+            for label_raw, val_raw in re.findall(
+                r"<span\b[^>]*class=['\"][^'\"]*input-group-addon[^'\"]*['\"][^>]*>([\s\S]*?)</span>\s*<input\b[^>]*value=['\"]([^'\"]*)['\"]",
+                bal_html,
+                re.I,
+            ):
+                if _strip_tags(label_raw).lower() == 'whatsapp_offl':
                     wa_entry = {
                         'route': 'whatsapp_offl',
-                        'balance': (inp.get('value') or '0').strip(),
+                        'balance': html_lib.unescape(val_raw).strip() or '0',
                         'validity': 'UL',
                     }
                     break
@@ -191,9 +212,10 @@ def fetch_wawy_balance(setting, force_refresh: bool = False, cache_ttl: int = 30
     return payload
 
 
-def _parse_wawy_meta_cell(cell_soup) -> tuple[str, str, str]:
+def _parse_wawy_meta_cell(raw_td_html: str) -> tuple[str, str, str]:
     """Extract (direction, rate_usd, delivery_status) from Wawy's 5th table column."""
-    parts = [p.strip() for p in cell_soup.get_text('\n', strip=True).split('\n') if p.strip()]
+    text = _strip_tags(raw_td_html, preserve_breaks=True)
+    parts = [p.strip() for p in text.splitlines() if p.strip()]
     first = parts[0] if parts else ''
     direction = 'Incoming' if 'incoming' in first.lower() else 'Outgoing'
 
@@ -212,13 +234,13 @@ def _parse_wawy_meta_cell(cell_soup) -> tuple[str, str, str]:
     return direction, rate_usd, status
 
 
-def _parse_wawy_conv_rows(html: str) -> list[dict[str, Any]]:
-    """Parse Wawy conversation report table safely even when </tr> closing tags are omitted."""
-    if 'no result found' in html.lower():
+def _parse_wawy_conv_rows(conv_html: str) -> list[dict[str, Any]]:
+    """Parse Wawy conversation report table safely without third-party HTML parsers."""
+    if 'no result found' in conv_html.lower():
         return []
 
-    tbody_match = re.search(r'<tbody\b[^>]*>([\s\S]*)', html, re.I)
-    tbody_html = tbody_match.group(1) if tbody_match else html
+    tbody_match = re.search(r'<tbody\b[^>]*>([\s\S]*)', conv_html, re.I)
+    tbody_html = tbody_match.group(1) if tbody_match else conv_html
     tbody_html = re.split(r'</tbody>|</table>', tbody_html, flags=re.I)[0]
 
     chunks = re.split(r'<tr\b[^>]*>', tbody_html, flags=re.I)
@@ -227,19 +249,16 @@ def _parse_wawy_conv_rows(html: str) -> list[dict[str, Any]]:
     for chunk in chunks:
         if '<td' not in chunk.lower():
             continue
-        row_soup = BeautifulSoup(f'<tr>{chunk}</tr>', 'html.parser')
-        tds = row_soup.find_all('td')
+        tds = re.findall(r'<td\b[^>]*>([\s\S]*?)</td>', chunk, flags=re.I)
         if len(tds) < 5:
             continue
 
         # Remove "Show this Conversation" anchor from From Number column
-        from_td = tds[0]
-        for anchor in from_td.find_all('a'):
-            anchor.decompose()
-        from_number = from_td.get_text(' ', strip=True)
-        to_number = tds[1].get_text(' ', strip=True)
-        message = tds[2].get_text('\n', strip=True)
-        sent_at = tds[3].get_text(' ', strip=True)
+        from_clean_html = re.sub(r'<a\b[^>]*>[\s\S]*?</a>', '', tds[0], flags=re.I)
+        from_number = _strip_tags(from_clean_html)
+        to_number = _strip_tags(tds[1])
+        message = _strip_tags(tds[2], preserve_breaks=True)
+        sent_at = _strip_tags(tds[3])
         direction, rate_usd, delivery_status = _parse_wawy_meta_cell(tds[4])
 
         rows.append({
