@@ -74,7 +74,7 @@ def _get_wawy_base_url(setting) -> str:
     return 'http://wawy.org'
 
 
-def _create_wawy_opener(setting, timeout: int = 15):
+def _create_wawy_opener(setting, timeout: int = 8):
     """Authenticate against the Wawy portal and return (opener, base_url, dashboard_html)."""
     base_url = _get_wawy_base_url(setting)
     candidate_passwords = []
@@ -93,7 +93,6 @@ def _create_wawy_opener(setting, timeout: int = 15):
             cj = http.cookiejar.CookieJar()
             opener = urllib.request.build_opener(urllib.request.HTTPCookieProcessor(cj))
             opener.addheaders = [('User-Agent', 'Mozilla/5.0')]
-            opener.open(f'{base_url}/', timeout=timeout).read()
             login_data = urllib.parse.urlencode({
                 'txtUser': (setting.username or '').strip(),
                 'txtPassword': pwd,
@@ -112,7 +111,7 @@ def _create_wawy_opener(setting, timeout: int = 15):
 
         if not panel_pw:
             raise WawyClientError(
-                'Wawy web panel login failed with API password. Please set "Wawy Web Panel Password" in Settings → WhatsApp Settings.'
+                'Please set "Wawy Web Panel Password" in Settings → WhatsApp Settings.'
             )
         raise WawyClientError('Wawy login failed. Please verify Wawy username & panel password.')
     except WawyClientError:

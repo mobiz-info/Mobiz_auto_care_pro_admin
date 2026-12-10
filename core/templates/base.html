@@ -146,8 +146,8 @@
         }
 
         .nav-submenu.open {
-            max-height: 500px;
-            /* Arbitrary large number for expansion */
+            max-height: 1500px;
+            /* Large enough for long submenus like Reports */
         }
 
         .nav-submenu a {
@@ -767,6 +767,7 @@
                 <div class="nav-submenu" style="background-color: rgba(0,0,0,0.15);">
                     <a href="{% url 'whatsapp_compose' %}" style="padding-left: 65px;">Compose</a>
                     <a href="{% url 'whatsapp_sent_report' %}" style="padding-left: 65px;">Sent Report</a>
+                    <a href="{% url 'whatsapp_conversation_report' %}" style="padding-left: 65px;">Conversation Report</a>
                     <a href="{% url 'whatsapp_template_list' %}" style="padding-left: 65px;">Templates</a>
                     <a href="{% url 'whatsapp_settings' %}" style="padding-left: 65px;">Settings</a>
                 </div>
@@ -1286,6 +1287,7 @@
                 <div class="nav-submenu" style="background-color: rgba(0,0,0,0.15);">
                     <a href="{% url 'whatsapp_compose' %}" style="padding-left: 65px;">Compose</a>
                     <a href="{% url 'whatsapp_sent_report' %}" style="padding-left: 65px;">Sent Report</a>
+                    <a href="{% url 'whatsapp_conversation_report' %}" style="padding-left: 65px;">Conversation Report</a>
                     <a href="{% url 'whatsapp_template_list' %}" style="padding-left: 65px;">Templates</a>
                     <a href="{% url 'whatsapp_settings' %}" style="padding-left: 65px;">Settings</a>
                 </div>
@@ -1419,6 +1421,8 @@
                 <a href="{% url 'daily_summary_report' %}">Daily Summary Report</a>
                 <a href="{% url 'sales_report' %}">Sales Report</a>
                 <a href="{% url 'collection_report' %}">Collection Report</a>
+                <a href="{% url 'stock_movement_report' %}">Stock Movement Report</a>
+                <a href="{% url 'whatsapp_conversation_report' %}">WhatsApp Conversation Report</a>
             </div>
             {% endif %}
 

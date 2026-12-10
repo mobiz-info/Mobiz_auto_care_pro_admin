@@ -315,8 +315,14 @@ function loadWawyBalance(forceRefresh) {
     }
 
     const url = "{% url 'wawy_balance_api' %}" + (forceRefresh ? '?refresh=1' : '');
-    fetch(url, { credentials: 'same-origin' })
-        .then(r => r.json())
+    const controller = typeof AbortController !== 'undefined' ? new AbortController() : null;
+    const timer = controller ? setTimeout(() => controller.abort(), 18000) : null;
+
+    fetch(url, { credentials: 'same-origin', signal: controller ? controller.signal : undefined })
+        .then(r => {
+            if (!r.ok) throw new Error('HTTP ' + r.status);
+            return r.json();
+        })
         .then(data => {
             if (data.success) {
                 valEl.textContent = data.whatsapp_balance || '0';
@@ -328,19 +334,26 @@ function loadWawyBalance(forceRefresh) {
                 subEl.textContent = data.message || 'Could not load Wawy balance.';
             }
         })
-        .catch(() => {
+        .catch(err => {
             valEl.textContent = 'Unavailable';
             valEl.style.color = '#dc2626';
-            subEl.textContent = 'Network error connecting to Wawy.';
+            subEl.textContent = (err && err.name === 'AbortError')
+                ? 'Request timed out connecting to Wawy. Click refresh to retry.'
+                : 'Unable to load Wawy balance.';
         })
         .finally(() => {
+            if (timer) clearTimeout(timer);
             if (btnEl) btnEl.disabled = false;
             if (iconEl) iconEl.style.opacity = '1';
         });
 }
-document.addEventListener('DOMContentLoaded', function() {
+if (document.readyState === 'loading') {
+    document.addEventListener('DOMContentLoaded', function() {
+        loadWawyBalance(false);
+    });
+} else {
     loadWawyBalance(false);
-});
+}
 </script>
 {% endif %}
 
