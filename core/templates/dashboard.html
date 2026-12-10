@@ -101,7 +101,12 @@
                 Loading...
             </div>
             <div style="display: flex; justify-content: space-between; align-items: center; gap: 8px; margin-top: 6px; flex-wrap: wrap;">
-              
+                <div id="wawy-balance-sub" style="font-size: 0.75rem; color: #64748b; font-weight: 500;">
+                    Account: {{ wawy_username }}
+                </div>
+                <a href="{% url 'whatsapp_conversation_report' %}" style="font-size: 0.75rem; font-weight: 700; color: #16a34a; text-decoration: none;">
+                    Conversation Report →
+                </a>
             </div>
         </div>
     </div>
@@ -306,7 +311,7 @@ function loadWawyBalance(forceRefresh) {
     const subEl = document.getElementById('wawy-balance-sub');
     const iconEl = document.getElementById('wawy-refresh-icon');
     const btnEl = document.getElementById('wawy-refresh-btn');
-    if (!valEl || !subEl) return;
+    if (!valEl) return;
 
     if (forceRefresh) {
         valEl.textContent = 'Refreshing...';
@@ -327,19 +332,21 @@ function loadWawyBalance(forceRefresh) {
             if (data.success) {
                 valEl.textContent = data.whatsapp_balance || '0';
                 valEl.style.color = '#0f172a';
-                subEl.textContent = `Account: ${data.username} • Valid: ${data.validity || 'UL'} • ${data.fetched_at || ''}`;
+                if (subEl) subEl.textContent = `Account: ${data.username} • Valid: ${data.validity || 'UL'} • ${data.fetched_at || ''}`;
             } else {
                 valEl.textContent = 'Unavailable';
                 valEl.style.color = '#dc2626';
-                subEl.textContent = data.message || 'Could not load Wawy balance.';
+                if (subEl) subEl.textContent = data.message || 'Could not load Wawy balance.';
             }
         })
         .catch(err => {
             valEl.textContent = 'Unavailable';
             valEl.style.color = '#dc2626';
-            subEl.textContent = (err && err.name === 'AbortError')
-                ? 'Request timed out connecting to Wawy. Click refresh to retry.'
-                : 'Unable to load Wawy balance.';
+            if (subEl) {
+                subEl.textContent = (err && err.name === 'AbortError')
+                    ? 'Request timed out connecting to Wawy. Click refresh to retry.'
+                    : 'Unable to load Wawy balance.';
+            }
         })
         .finally(() => {
             if (timer) clearTimeout(timer);

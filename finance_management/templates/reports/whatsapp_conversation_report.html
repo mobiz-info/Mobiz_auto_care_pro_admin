@@ -140,32 +140,7 @@
 
 <div class="wcr-wrapper">
     <!-- Banner -->
-    <div class="report-banner">
-        <div>
-            <h2><i class="ph-fill ph-whatsapp-logo"></i> WhatsApp Conversation Report</h2>
-            <p>
-                Period: <strong>{{ from_date }}</strong> to <strong>{{ to_date }}</strong>
-                {% if wawy_username %} • Wawy Account: <strong>{{ wawy_username }}</strong>{% endif %}
-            </p>
-        </div>
-        <div class="banner-actions">
-            {% if wawy_balance %}
-            <div class="balance-pill">
-                <i class="ph-fill ph-wallet"></i>
-                Credit Balance: <strong>{{ wawy_balance.whatsapp_balance }}</strong>
-            </div>
-            {% endif %}
-            {% if has_whatsapp_setting and not wawy_error %}
-            <a href="?from_date={{ from_date }}&to_date={{ to_date }}&company_id={{ company_id }}&direction={{ direction }}&status={{ status_filter }}&search={{ search|urlencode }}&export=csv"
-               class="banner-btn banner-btn-white">
-                <i class="ph ph-file-csv"></i> Export CSV
-            </a>
-            {% endif %}
-            <button type="button" onclick="window.print()" class="banner-btn banner-btn-outline">
-                <i class="ph ph-printer"></i> Print
-            </button>
-        </div>
-    </div>
+   
 
     {% if not has_whatsapp_setting %}
     <div class="notice-bar notice-warn">
