@@ -252,6 +252,12 @@ class BranchInvoiceCustomisation(BaseModel):
         default=False,
         help_text="Show Service Odometer and Next Service Due KM in Invoice PDF"
     )
+    google_review_url = models.URLField(
+        max_length=500,
+        blank=True,
+        null=True,
+        help_text="Google Review URL to display as a scannable QR code in Invoice PDFs"
+    )
 
     def __str__(self):
         return f"Invoice Customisation - {self.branch.name}"

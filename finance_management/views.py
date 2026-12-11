@@ -567,6 +567,7 @@ def api_list_invoices(request):
                 'show_vehicle_wheel_type': inv.branch.invoice_customisation.show_vehicle_wheel_type if inv.branch and hasattr(inv.branch, 'invoice_customisation') and inv.branch.invoice_customisation else True,
                 'show_vehicle_emission_std': inv.branch.invoice_customisation.show_vehicle_emission_std if inv.branch and hasattr(inv.branch, 'invoice_customisation') and inv.branch.invoice_customisation else True,
                 'show_vehicle_odometer': inv.branch.invoice_customisation.show_vehicle_odometer if inv.branch and hasattr(inv.branch, 'invoice_customisation') and inv.branch.invoice_customisation else True,
+                'google_review_url': (inv.branch.invoice_customisation.google_review_url or '') if inv.branch and hasattr(inv.branch, 'invoice_customisation') and inv.branch.invoice_customisation else '',
             },
         })
 
@@ -2461,6 +2462,32 @@ def expense_head_detail_report(request, pk):
     return render(request,'reports/expense_head_detail_report.html',context)
 
 
+def _build_qr_data_uri(url: str) -> str:
+    """Return a base64 SVG data URI for the given URL using ReportLab (no extra deps)."""
+    if not url:
+        return ''
+    try:
+        import base64
+        from reportlab.graphics.barcode import qr
+        from reportlab.graphics.shapes import Drawing
+        from reportlab.graphics import renderSVG
+
+        widget = qr.QrCodeWidget(url)
+        bounds = widget.getBounds()
+        w = bounds[2] - bounds[0]
+        h = bounds[3] - bounds[1]
+        if w <= 0 or h <= 0:
+            return ''
+        size = 120.0
+        drawing = Drawing(size, size, transform=[size / w, 0, 0, size / h, 0, 0])
+        drawing.add(widget)
+        svg_str = renderSVG.drawToString(drawing)
+        encoded = base64.b64encode(svg_str.encode('utf-8')).decode('ascii')
+        return f'data:image/svg+xml;base64,{encoded}'
+    except Exception:
+        return ''
+
+
 def generate_invoice_pdf_file(invoice, base_url):
     import sys
     import os
@@ -2511,6 +2538,9 @@ def generate_invoice_pdf_file(invoice, base_url):
     if invoice.branch and hasattr(invoice.branch, 'invoice_customisation'):
         customisation = invoice.branch.invoice_customisation
 
+    google_review_url = (getattr(customisation, 'google_review_url', None) or '').strip() if customisation else ''
+    google_review_qr_data_uri = _build_qr_data_uri(google_review_url) if google_review_url else ''
+
     context = {
         'invoice': invoice,
         'balance': balance,
@@ -2519,6 +2549,8 @@ def generate_invoice_pdf_file(invoice, base_url):
         'company_trn': company_trn,
         'clean_branch_address': clean_branch_address,
         'customisation': customisation,
+        'google_review_url': google_review_url,
+        'google_review_qr_data_uri': google_review_qr_data_uri,
     }
     
     html_string = render_to_string('invoice/invoice_pdf.html', context)
@@ -5434,6 +5466,7 @@ def invoice_customisation_manage(request, branch_id):
             'oil_change_reminder_required': True,
             'allow_negative_stock': False,
             'show_odometer_next_km': False,
+            'google_review_url': None,
         }
     )
 
@@ -5458,6 +5491,7 @@ def invoice_customisation_manage(request, branch_id):
         customisation.oil_change_reminder_required = (request.POST.get('oil_change_reminder_required') == 'on')
         customisation.allow_negative_stock = (request.POST.get('allow_negative_stock') == 'on')
         customisation.show_odometer_next_km = (request.POST.get('show_odometer_next_km') == 'on')
+        customisation.google_review_url = (request.POST.get('google_review_url') or '').strip() or None
         customisation.save()
 
         messages.success(request, f"Invoice customisation for {branch.name} saved successfully.")

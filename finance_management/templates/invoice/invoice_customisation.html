@@ -414,6 +414,31 @@
             </label>
         </div>
 
+        <!-- 5. Google Review QR Code -->
+        <div class="form-section-label" style="margin-top: 28px;">
+            <i class="ph ph-qr-code" style="color: #2563eb; font-size: 1.15rem;"></i> Google Review QR Code (Invoice PDF)
+        </div>
+
+        <div class="switch-toggle-card" style="display: block;">
+            <div style="display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 10px; flex-wrap: wrap;">
+                <span style="font-size: 0.95rem; font-weight: 600; color: #1e293b;">Google Review Link</span>
+                <span style="display: inline-flex; align-items: center; gap: 4px; padding: 2px 8px; border-radius: 12px; font-size: 0.72rem; font-weight: 600; background: #fef3c7; color: #b45309;">
+                    <i class="ph ph-star"></i> Shown as QR in Invoice PDF
+                </span>
+            </div>
+            <input
+                type="url"
+                name="google_review_url"
+                id="google_review_url"
+                class="form-control"
+                value="{{ customisation.google_review_url|default:'' }}"
+                placeholder="https://g.page/r/.../review or https://search.google.com/local/writereview?placeid=..."
+            >
+            <div style="font-size: 0.78rem; color: #64748b; margin-top: 6px;">
+                Paste your branch Google Business Review URL. When filled, a scannable QR code will appear in the Invoice PDF footer. Leave blank to hide.
+            </div>
+        </div>
+
         <!-- Form Actions -->
         <div class="form-actions" style="margin-top: 32px; display: flex; justify-content: flex-end; gap: 12px;">
             <button type="submit" class="btn-primary">

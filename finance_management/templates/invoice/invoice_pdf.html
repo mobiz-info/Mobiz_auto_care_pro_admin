@@ -680,11 +680,11 @@
     </div>
     {% endif %}
 
-    <!-- Remarks / Notes -->
+    <!-- Notes -->
     {% if invoice.remarks %}
     <div style="margin-top: 14px; border: 1px solid #e2e8f0; border-left: 4px solid #1e3a8a; border-radius: 6px; padding: 8px 12px; background-color: #f8fafc; page-break-inside: avoid;">
         <div style="font-size: 8.5pt; font-weight: 700; color: #1e3a8a; text-transform: uppercase; letter-spacing: 0.5px; margin-bottom: 4px;">
-            Remarks / Notes
+            Notes
         </div>
         <div style="font-size: 8.5pt; color: #334155; line-height: 1.5; white-space: pre-wrap;">{{ invoice.remarks }}</div>
     </div>
@@ -694,7 +694,7 @@
     <div class="footer-section">
         <table class="footer-table">
             <tr>
-                <td>
+                <td style="{% if google_review_qr_data_uri %}width: 40%;{% endif %}">
                     <div class="thanks-message" style="font-size: 10.5pt; font-weight: 700; color: #1e3a8a;">
                         Thank you for choosing {{ invoice.branch.name }}!
                     </div>
@@ -702,7 +702,15 @@
                         Powered by Mobiz Technologies
                     </div>
                 </td>
-                <td class="align-right">
+                {% if google_review_qr_data_uri %}
+                <td style="width: 25%; text-align: center; vertical-align: bottom; padding: 0 8px;">
+                    <a href="{{ google_review_url }}" style="text-decoration: none; color: inherit; display: inline-block; border: 1px solid #cbd5e1; border-radius: 6px; padding: 5px 8px; background: #ffffff;">
+                        <img src="{{ google_review_qr_data_uri }}" alt="Google Review QR" style="width: 56px; height: 56px; display: block; margin: 0 auto 3px auto;" />
+                        <div style="font-size: 6.8pt; font-weight: 700; color: #1e3a8a; line-height: 1.2;">Scan for Google Review</div>
+                    </a>
+                </td>
+                {% endif %}
+                <td class="align-right" style="{% if google_review_qr_data_uri %}width: 35%;{% endif %}">
                     <div class="signature-block" style="display: inline-block;">
                         {% if invoice.branch and invoice.branch.company and invoice.branch.company.company_seal %}
                             <img src="{{ invoice.branch.company.company_seal.url }}" style="height: 95px; max-width: 180px; object-fit: contain; margin-bottom: 5px;" /><br>
