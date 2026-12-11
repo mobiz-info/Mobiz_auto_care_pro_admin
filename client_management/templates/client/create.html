@@ -96,14 +96,15 @@
 
         <div class="form-grid">
 
+            {% if form.client_code %}
             <div class="form-group">
                 <label>Client ID / Code</label>
                 {{ form.client_code }}
-                <small style="color: #64748b; font-size: 0.8rem; margin-top: 4px; display: block;">Leave blank to auto-generate (e.g. CL-001)</small>
                 {% if form.client_code.errors %}
                     <div class="error-text">{{ form.client_code.errors.0 }}</div>
                 {% endif %}
             </div>
+            {% endif %}
 
             <div class="form-group">
                 <label>Company Name *</label>
@@ -177,93 +178,102 @@
                 </label>
             </div>
 
-            <div class="form-group full-width">
-                <label>Address</label>
-                {{ form.address }}
-            </div>
-            <!-- 🔥 LOGO SECTION INSIDE GRID -->
-            <div class="form-group">
-                <label style="font-weight: 600; margin-bottom: 6px; display: block;">Color Logo (PNG 300x300)</label>
+            <div class="form-group full-width" style="margin-top: 4px;">
+                <details {% if form.instance.address or form.instance.logo_color or form.instance.logo_bw or form.instance.company_seal %}open{% endif %} style="background:#f8fafc; border:1px solid #e2e8f0; border-radius:10px; padding:12px 16px;">
+                    <summary style="cursor:pointer; font-weight:600; color:#334155; font-size:0.9rem;">
+                        Optional Default Address &amp; Branding <span style="font-weight:400; color:#64748b; font-size:0.8rem;">(Branch address, logos &amp; seal take priority on invoices)</span>
+                    </summary>
+                    <div class="form-grid" style="margin-top:14px;">
+                        <div class="form-group full-width">
+                            <label>Address</label>
+                            {{ form.address }}
+                        </div>
+                        <!-- 🔥 LOGO SECTION INSIDE GRID -->
+                        <div class="form-group">
+                            <label style="font-weight: 600; margin-bottom: 6px; display: block;">Color Logo (PNG 300x300)</label>
 
-                <div id="color-logo-preview-wrap" style="{% if form.instance.logo_color %}display:block;{% else %}display:none;{% endif %} margin-bottom:10px;">
-                    <img id="color-logo-preview-img"
-                         src="{% if form.instance.logo_color %}{{ form.instance.logo_color.url }}{% endif %}"
-                         alt="Color Logo"
-                         style="height:80px; max-width:200px; border-radius:8px; border:1px solid #e2e8f0; padding:4px; background:#fff; object-fit:contain; display:block;">
-                </div>
+                            <div id="color-logo-preview-wrap" style="{% if form.instance.logo_color %}display:block;{% else %}display:none;{% endif %} margin-bottom:10px;">
+                                <img id="color-logo-preview-img"
+                                     src="{% if form.instance.logo_color %}{{ form.instance.logo_color.url }}{% endif %}"
+                                     alt="Color Logo"
+                                     style="height:80px; max-width:200px; border-radius:8px; border:1px solid #e2e8f0; padding:4px; background:#fff; object-fit:contain; display:block;">
+                            </div>
 
-                {% if form.instance.logo_color %}
-                    <div style="margin-bottom:8px;">
-                        <label style="font-size:0.82rem; color:#64748b; display:inline-flex; align-items:center; gap:6px; cursor:pointer; font-weight:normal;">
-                            <input type="checkbox" name="logo_color-clear" id="logo_color-clear_id">
-                            Remove current logo
-                        </label>
+                            {% if form.instance.logo_color %}
+                                <div style="margin-bottom:8px;">
+                                    <label style="font-size:0.82rem; color:#64748b; display:inline-flex; align-items:center; gap:6px; cursor:pointer; font-weight:normal;">
+                                        <input type="checkbox" name="logo_color-clear" id="logo_color-clear_id">
+                                        Remove current logo
+                                    </label>
+                                </div>
+                            {% endif %}
+
+                            <input type="file" name="logo_color" id="id_logo_color" accept="image/*" class="form-control"
+                                   style="padding:8px 12px; background:#fff; cursor:pointer;"
+                                   onchange="previewImage(this, 'color-logo-preview-img', 'color-logo-preview-wrap')">
+
+                            {% if form.logo_color.errors %}
+                                <div class="error-text">{{ form.logo_color.errors.0 }}</div>
+                            {% endif %}
+                        </div>
+
+                        <div class="form-group">
+                            <label style="font-weight: 600; margin-bottom: 6px; display: block;">B/W Logo (PNG 300x300)</label>
+
+                            <div id="bw-logo-preview-wrap" style="{% if form.instance.logo_bw %}display:block;{% else %}display:none;{% endif %} margin-bottom:10px;">
+                                <img id="bw-logo-preview-img"
+                                     src="{% if form.instance.logo_bw %}{{ form.instance.logo_bw.url }}{% endif %}"
+                                     alt="B/W Logo"
+                                     style="height:80px; max-width:200px; border-radius:8px; border:1px solid #e2e8f0; padding:4px; background:#fff; object-fit:contain; display:block;">
+                            </div>
+
+                            {% if form.instance.logo_bw %}
+                                <div style="margin-bottom:8px;">
+                                    <label style="font-size:0.82rem; color:#64748b; display:inline-flex; align-items:center; gap:6px; cursor:pointer; font-weight:normal;">
+                                        <input type="checkbox" name="logo_bw-clear" id="logo_bw-clear_id">
+                                        Remove current logo
+                                    </label>
+                                </div>
+                            {% endif %}
+
+                            <input type="file" name="logo_bw" id="id_logo_bw" accept="image/*" class="form-control"
+                                   style="padding:8px 12px; background:#fff; cursor:pointer;"
+                                   onchange="previewImage(this, 'bw-logo-preview-img', 'bw-logo-preview-wrap')">
+
+                            {% if form.logo_bw.errors %}
+                                <div class="error-text">{{ form.logo_bw.errors.0 }}</div>
+                            {% endif %}
+                        </div>
+
+                        <div class="form-group">
+                            <label style="font-weight: 600; margin-bottom: 6px; display: block;">Company Seal Image (PNG / JPG)</label>
+
+                            <div id="seal-preview-wrap" style="{% if form.instance.company_seal %}display:block;{% else %}display:none;{% endif %} margin-bottom:10px;">
+                                <img id="seal-preview-img"
+                                     src="{% if form.instance.company_seal %}{{ form.instance.company_seal.url }}{% endif %}"
+                                     alt="Company Seal"
+                                     style="height:80px; max-width:200px; border-radius:8px; border:1px solid #e2e8f0; padding:4px; background:#fff; object-fit:contain; display:block;">
+                            </div>
+
+                            {% if form.instance.company_seal %}
+                                <div style="margin-bottom:8px;">
+                                    <label style="font-size:0.82rem; color:#64748b; display:inline-flex; align-items:center; gap:6px; cursor:pointer; font-weight:normal;">
+                                        <input type="checkbox" name="company_seal-clear" id="company_seal-clear_id">
+                                        Remove current seal
+                                    </label>
+                                </div>
+                            {% endif %}
+
+                            <input type="file" name="company_seal" id="id_company_seal" accept="image/*" class="form-control"
+                                   style="padding:8px 12px; background:#fff; cursor:pointer;"
+                                   onchange="previewImage(this, 'seal-preview-img', 'seal-preview-wrap')">
+
+                            {% if form.company_seal.errors %}
+                                <div class="error-text">{{ form.company_seal.errors.0 }}</div>
+                            {% endif %}
+                        </div>
                     </div>
-                {% endif %}
-
-                <input type="file" name="logo_color" id="id_logo_color" accept="image/*" class="form-control"
-                       style="padding:8px 12px; background:#fff; cursor:pointer;"
-                       onchange="previewImage(this, 'color-logo-preview-img', 'color-logo-preview-wrap')">
-
-                {% if form.logo_color.errors %}
-                    <div class="error-text">{{ form.logo_color.errors.0 }}</div>
-                {% endif %}
-            </div>
-
-            <div class="form-group">
-                <label style="font-weight: 600; margin-bottom: 6px; display: block;">B/W Logo (PNG 300x300)</label>
-
-                <div id="bw-logo-preview-wrap" style="{% if form.instance.logo_bw %}display:block;{% else %}display:none;{% endif %} margin-bottom:10px;">
-                    <img id="bw-logo-preview-img"
-                         src="{% if form.instance.logo_bw %}{{ form.instance.logo_bw.url }}{% endif %}"
-                         alt="B/W Logo"
-                         style="height:80px; max-width:200px; border-radius:8px; border:1px solid #e2e8f0; padding:4px; background:#fff; object-fit:contain; display:block;">
-                </div>
-
-                {% if form.instance.logo_bw %}
-                    <div style="margin-bottom:8px;">
-                        <label style="font-size:0.82rem; color:#64748b; display:inline-flex; align-items:center; gap:6px; cursor:pointer; font-weight:normal;">
-                            <input type="checkbox" name="logo_bw-clear" id="logo_bw-clear_id">
-                            Remove current logo
-                        </label>
-                    </div>
-                {% endif %}
-
-                <input type="file" name="logo_bw" id="id_logo_bw" accept="image/*" class="form-control"
-                       style="padding:8px 12px; background:#fff; cursor:pointer;"
-                       onchange="previewImage(this, 'bw-logo-preview-img', 'bw-logo-preview-wrap')">
-
-                {% if form.logo_bw.errors %}
-                    <div class="error-text">{{ form.logo_bw.errors.0 }}</div>
-                {% endif %}
-            </div>
-
-            <div class="form-group">
-                <label style="font-weight: 600; margin-bottom: 6px; display: block;">Company Seal Image (PNG / JPG)</label>
-
-                <div id="seal-preview-wrap" style="{% if form.instance.company_seal %}display:block;{% else %}display:none;{% endif %} margin-bottom:10px;">
-                    <img id="seal-preview-img"
-                         src="{% if form.instance.company_seal %}{{ form.instance.company_seal.url }}{% endif %}"
-                         alt="Company Seal"
-                         style="height:80px; max-width:200px; border-radius:8px; border:1px solid #e2e8f0; padding:4px; background:#fff; object-fit:contain; display:block;">
-                </div>
-
-                {% if form.instance.company_seal %}
-                    <div style="margin-bottom:8px;">
-                        <label style="font-size:0.82rem; color:#64748b; display:inline-flex; align-items:center; gap:6px; cursor:pointer; font-weight:normal;">
-                            <input type="checkbox" name="company_seal-clear" id="company_seal-clear_id">
-                            Remove current seal
-                        </label>
-                    </div>
-                {% endif %}
-
-                <input type="file" name="company_seal" id="id_company_seal" accept="image/*" class="form-control"
-                       style="padding:8px 12px; background:#fff; cursor:pointer;"
-                       onchange="previewImage(this, 'seal-preview-img', 'seal-preview-wrap')">
-
-                {% if form.company_seal.errors %}
-                    <div class="error-text">{{ form.company_seal.errors.0 }}</div>
-                {% endif %}
+                </details>
             </div>
 
             <div class="form-group">

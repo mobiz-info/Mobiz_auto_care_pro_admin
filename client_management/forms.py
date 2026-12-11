@@ -51,9 +51,12 @@ class ClientForm(forms.ModelForm):
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
         if 'client_code' in self.fields:
-            self.fields['client_code'].required = False
-            self.fields['client_code'].help_text = "Leave blank to auto-generate (e.g. CL-001)"
-            self.fields['client_code'].widget.attrs['placeholder'] = "e.g. CL-001 (leave blank for auto)"
+            if self.instance and self.instance._state.adding:
+                self.fields.pop('client_code')
+            else:
+                self.fields['client_code'].required = False
+                self.fields['client_code'].help_text = "Leave blank to auto-generate (e.g. CL-001)"
+                self.fields['client_code'].widget.attrs['placeholder'] = "e.g. CL-001 (leave blank for auto)"
         # Populate state, district, and area querysets (for POST submission or edit instance)
         country_id = self.data.get('country') or (self.instance.country_id if self.instance.pk else None)
         if country_id:
@@ -120,16 +123,31 @@ class BranchForm(forms.ModelForm):
     )
     class Meta:
         model = Branch
-        fields = ['name', 'address', 'phone', 'email', 'gst_number', 'website', 'logo','scheme_types']
+        fields = [
+            'name', 'business_name', 'business_regional_name',
+            'address', 'phone', 'email', 'gst_number', 'website',
+            'logo', 'logo_bw', 'seal', 'scheme_types',
+        ]
+        labels = {
+            'business_name': 'Branch Business Name',
+            'business_regional_name': 'Branch Business Regional Name',
+            'gst_number': 'GST / VAT / TRN Number',
+            'logo': 'Branch Color Logo',
+            'logo_bw': 'Branch B/W Logo',
+            'seal': 'Branch Seal Image',
+        }
         widgets = {
             'address': forms.Textarea(attrs={'rows': 3, 'class': 'form-control'}),
+            'logo': forms.FileInput(attrs={'class': 'form-control', 'accept': 'image/*', 'id': 'id_branch_logo'}),
+            'logo_bw': forms.FileInput(attrs={'class': 'form-control', 'accept': 'image/*', 'id': 'id_branch_logo_bw'}),
+            'seal': forms.FileInput(attrs={'class': 'form-control', 'accept': 'image/*', 'id': 'id_branch_seal'}),
         }
 
     def __init__(self, *args, **kwargs):
         self.request = kwargs.pop('request', None)
         super().__init__(*args, **kwargs)
         for field_name, field in self.fields.items():
-            if field_name not in ['logo', 'username', 'password', 'scheme_types']:
+            if field_name not in ['logo', 'logo_bw', 'seal', 'username', 'password', 'scheme_types']:
                 field.widget.attrs['class'] = 'form-control'
                 if not isinstance(field.widget, forms.Select) and not isinstance(field.widget, forms.Textarea):
                     field.widget.attrs['placeholder'] = f"Enter {field.label}"

@@ -434,9 +434,49 @@
                 value="{{ customisation.google_review_url|default:'' }}"
                 placeholder="https://g.page/r/.../review or https://search.google.com/local/writereview?placeid=..."
             >
-            <div style="font-size: 0.78rem; color: #64748b; margin-top: 6px;">
-                Paste your branch Google Business Review URL. When filled, a scannable QR code will appear in the Invoice PDF footer. Leave blank to hide.
+        </div>
+
+        <!-- 6. Invoice PDF Header & Footer -->
+        <div class="form-section-label" style="margin-top: 28px;">
+            <i class="ph ph-article" style="color: #6366f1; font-size: 1.15rem;"></i> Invoice PDF Header &amp; Footer
+        </div>
+
+        <div class="switch-toggle-card" style="display: block; margin-bottom: 14px;">
+            <div style="font-size: 0.95rem; font-weight: 600; color: #1e293b; margin-bottom: 10px;">
+                Invoice PDF Header Name
             </div>
+            <div class="title-options-row" style="margin-bottom: 6px;">
+                <label class="custom-radio-card header-mode-card {% if customisation.pdf_header_name_mode != 'regional_name' %}active{% endif %}" onclick="selectRadioCardGroup(this, '.header-mode-card')">
+                    <input type="radio" name="pdf_header_name_mode" value="business_name" {% if customisation.pdf_header_name_mode != 'regional_name' %}checked{% endif %}>
+                    <span class="custom-radio-circle"></span>
+                    <span class="custom-radio-text">Branch Business Name</span>
+                </label>
+
+                <label class="custom-radio-card header-mode-card {% if customisation.pdf_header_name_mode == 'regional_name' %}active{% endif %}" onclick="selectRadioCardGroup(this, '.header-mode-card')">
+                    <input type="radio" name="pdf_header_name_mode" value="regional_name" {% if customisation.pdf_header_name_mode == 'regional_name' %}checked{% endif %}>
+                    <span class="custom-radio-circle"></span>
+                    <span class="custom-radio-text">Branch Regional Name</span>
+                </label>
+            </div>
+            <div style="font-size: 0.78rem; color: #64748b;">
+                Choose whether the Invoice PDF top heading shows the Branch Business Name or Branch Regional Name (falls back to Branch Name / Company Name if blank).
+            </div>
+        </div>
+
+        <div class="switch-toggle-card" style="display: block;">
+            <div style="display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 10px; flex-wrap: wrap;">
+                <span style="font-size: 0.95rem; font-weight: 600; color: #1e293b;">Footer Text / Terms &amp; Conditions</span>
+                <span style="display: inline-flex; align-items: center; gap: 4px; padding: 2px 8px; border-radius: 12px; font-size: 0.72rem; font-weight: 600; background: #ede9fe; color: #5b21b6;">
+                    <i class="ph ph-scroll"></i> Shown Below Notes in PDF
+                </span>
+            </div>
+            <textarea
+                name="pdf_footer_terms"
+                id="pdf_footer_terms"
+                rows="3"
+                class="form-control"
+                placeholder="Enter terms &amp; conditions or footer notice (displayed below Notes and above Thank You in Invoice PDF)..."
+            >{{ customisation.pdf_footer_terms|default:'' }}</textarea>
         </div>
 
         <!-- Form Actions -->
@@ -449,8 +489,8 @@
 </div>
 
 <script>
-    function selectTitleRadio(card) {
-        document.querySelectorAll('.custom-radio-card').forEach(function(el) {
+    function selectRadioCardGroup(card, selector) {
+        document.querySelectorAll(selector).forEach(function(el) {
             el.classList.remove('active');
         });
         card.classList.add('active');
@@ -458,6 +498,10 @@
         if (radio) {
             radio.checked = true;
         }
+    }
+
+    function selectTitleRadio(card) {
+        selectRadioCardGroup(card, '.title-options-row:first-of-type .custom-radio-card');
     }
 </script>
 {% endblock %}

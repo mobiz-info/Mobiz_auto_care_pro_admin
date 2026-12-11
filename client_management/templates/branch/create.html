@@ -91,6 +91,20 @@
                 {{ form.name }}
                 {% if form.name.errors %}<div class="error-text">{{ form.name.errors.0 }}</div>{% endif %}
             </div>
+
+            <div class="form-group">
+                <label for="{{ form.business_name.id_for_label }}">Branch Business Name</label>
+                {{ form.business_name }}
+                <small style="color: #64748b; font-size: 0.78rem; display: block; margin-top: 4px;">Displayed on Invoice PDF header when Business Name mode is selected.</small>
+                {% if form.business_name.errors %}<div class="error-text">{{ form.business_name.errors.0 }}</div>{% endif %}
+            </div>
+
+            <div class="form-group">
+                <label for="{{ form.business_regional_name.id_for_label }}">Branch Business Regional Name</label>
+                {{ form.business_regional_name }}
+                <small style="color: #64748b; font-size: 0.78rem; display: block; margin-top: 4px;">Optional regional language name (e.g. Arabic / Malayalam) for Invoice PDF header.</small>
+                {% if form.business_regional_name.errors %}<div class="error-text">{{ form.business_regional_name.errors.0 }}</div>{% endif %}
+            </div>
             
             <div class="form-group full-width">
                 <label for="{{ form.address.id_for_label }}">Address</label>
@@ -111,7 +125,7 @@
             </div>
 
             <div class="form-group">
-                <label for="{{ form.gst_number.id_for_label }}">GST / VAT Number</label>
+                <label for="{{ form.gst_number.id_for_label }}">GST / VAT / TRN Number</label>
                 {{ form.gst_number }}
                 {% if form.gst_number.errors %}<div class="error-text">{{ form.gst_number.errors.0 }}</div>{% endif %}
             </div>
@@ -123,11 +137,77 @@
             </div>
         </div>
 
-        <div class="form-group" style="margin-bottom: 24px;">
-            <label for="{{ form.logo.id_for_label }}">Branch Logo (Optional)</label>
-            {{ form.logo }}
-            <small style="color: #64748b; display: block; margin-top: 4px;">Upload a PNG or JPG logo for this branch.</small>
-            {% if form.logo.errors %}<div class="error-text">{{ form.logo.errors.0 }}</div>{% endif %}
+        <!-- Branch Branding (Logo & Seal) -->
+        <div class="form-section-label"><i class="ph ph-image"></i> Branch Branding (Logos &amp; Seal)</div>
+        <div class="form-grid" style="margin-bottom: 24px;">
+            <div class="form-group">
+                <label for="{{ form.logo.id_for_label }}">Branch Color Logo</label>
+                <div id="branch-logo-preview-wrap" style="{% if form.instance.logo %}display:block;{% else %}display:none;{% endif %} margin-bottom:10px;">
+                    <img id="branch-logo-preview-img"
+                         src="{% if form.instance.logo %}{{ form.instance.logo.url }}{% endif %}"
+                         alt="Branch Color Logo"
+                         style="height:75px; max-width:190px; border-radius:8px; border:1px solid #e2e8f0; padding:4px; background:#fff; object-fit:contain; display:block;">
+                </div>
+                {% if form.instance.logo %}
+                <div style="margin-bottom:8px;">
+                    <label style="font-size:0.82rem; color:#64748b; display:inline-flex; align-items:center; gap:6px; cursor:pointer; font-weight:normal;">
+                        <input type="checkbox" name="logo-clear" id="logo-clear_id">
+                        Remove current logo
+                    </label>
+                </div>
+                {% endif %}
+                <input type="file" name="logo" id="id_branch_logo" accept="image/*" class="form-control"
+                       style="padding:8px 12px; background:#fff; cursor:pointer;"
+                       onchange="previewBranchImage(this, 'branch-logo-preview-img', 'branch-logo-preview-wrap')">
+                <small style="color: #64748b; display: block; margin-top: 4px;">Used in Invoice / Quotation PDFs (falls back to Company Logo if blank).</small>
+                {% if form.logo.errors %}<div class="error-text">{{ form.logo.errors.0 }}</div>{% endif %}
+            </div>
+
+            <div class="form-group">
+                <label for="{{ form.logo_bw.id_for_label }}">Branch B/W Logo (Thermal)</label>
+                <div id="branch-bw-preview-wrap" style="{% if form.instance.logo_bw %}display:block;{% else %}display:none;{% endif %} margin-bottom:10px;">
+                    <img id="branch-bw-preview-img"
+                         src="{% if form.instance.logo_bw %}{{ form.instance.logo_bw.url }}{% endif %}"
+                         alt="Branch B/W Logo"
+                         style="height:75px; max-width:190px; border-radius:8px; border:1px solid #e2e8f0; padding:4px; background:#fff; object-fit:contain; display:block;">
+                </div>
+                {% if form.instance.logo_bw %}
+                <div style="margin-bottom:8px;">
+                    <label style="font-size:0.82rem; color:#64748b; display:inline-flex; align-items:center; gap:6px; cursor:pointer; font-weight:normal;">
+                        <input type="checkbox" name="logo_bw-clear" id="logo_bw-clear_id">
+                        Remove current B/W logo
+                    </label>
+                </div>
+                {% endif %}
+                <input type="file" name="logo_bw" id="id_branch_logo_bw" accept="image/*" class="form-control"
+                       style="padding:8px 12px; background:#fff; cursor:pointer;"
+                       onchange="previewBranchImage(this, 'branch-bw-preview-img', 'branch-bw-preview-wrap')">
+                <small style="color: #64748b; display: block; margin-top: 4px;">Used in thermal receipts (PNG / JPG).</small>
+                {% if form.logo_bw.errors %}<div class="error-text">{{ form.logo_bw.errors.0 }}</div>{% endif %}
+            </div>
+
+            <div class="form-group">
+                <label for="{{ form.seal.id_for_label }}">Branch Seal Image</label>
+                <div id="branch-seal-preview-wrap" style="{% if form.instance.seal %}display:block;{% else %}display:none;{% endif %} margin-bottom:10px;">
+                    <img id="branch-seal-preview-img"
+                         src="{% if form.instance.seal %}{{ form.instance.seal.url }}{% endif %}"
+                         alt="Branch Seal"
+                         style="height:75px; max-width:190px; border-radius:8px; border:1px solid #e2e8f0; padding:4px; background:#fff; object-fit:contain; display:block;">
+                </div>
+                {% if form.instance.seal %}
+                <div style="margin-bottom:8px;">
+                    <label style="font-size:0.82rem; color:#64748b; display:inline-flex; align-items:center; gap:6px; cursor:pointer; font-weight:normal;">
+                        <input type="checkbox" name="seal-clear" id="seal-clear_id">
+                        Remove current seal
+                    </label>
+                </div>
+                {% endif %}
+                <input type="file" name="seal" id="id_branch_seal" accept="image/*" class="form-control"
+                       style="padding:8px 12px; background:#fff; cursor:pointer;"
+                       onchange="previewBranchImage(this, 'branch-seal-preview-img', 'branch-seal-preview-wrap')">
+                <small style="color: #64748b; display: block; margin-top: 4px;">Shown above Authorized Signatory in Invoice PDF (falls back to Company Seal if blank).</small>
+                {% if form.seal.errors %}<div class="error-text">{{ form.seal.errors.0 }}</div>{% endif %}
+            </div>
         </div>
         <!-- Scheme Facility -->
         <div class="form-section-label">
@@ -201,6 +281,20 @@
 </div>
 
 <script>
+    function previewBranchImage(input, imgId, wrapId) {
+        const img = document.getElementById(imgId);
+        const wrap = document.getElementById(wrapId);
+        if (!img || !wrap) return;
+        if (input.files && input.files[0]) {
+            const reader = new FileReader();
+            reader.onload = function(e) {
+                img.src = e.target.result;
+                wrap.style.display = 'block';
+            };
+            reader.readAsDataURL(input.files[0]);
+        }
+    }
+
     document.addEventListener('DOMContentLoaded', function() {
         const facilityYes = document.getElementById('scheme_facility_yes');
         const facilityNo = document.getElementById('scheme_facility_no');

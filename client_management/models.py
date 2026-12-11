@@ -139,12 +139,16 @@ from django.contrib.auth.models import User
 class Branch(BaseModel):
     company = models.ForeignKey(Client, on_delete=models.CASCADE, related_name='branches')
     name = models.CharField(max_length=200)
+    business_name = models.CharField(max_length=200, blank=True, null=True, verbose_name="Branch Business Name")
+    business_regional_name = models.CharField(max_length=200, blank=True, null=True, verbose_name="Branch Business Regional Name")
     address = models.TextField(blank=True, null=True)
     phone = models.CharField(max_length=50, blank=True, null=True)
     email = models.EmailField(blank=True, null=True)
     gst_number = models.CharField(max_length=100, blank=True, null=True)
     website = models.URLField(blank=True, null=True)
     logo = models.ImageField(upload_to='branch_logos/', blank=True, null=True)
+    logo_bw = models.ImageField(upload_to='branch_logos/bw/', blank=True, null=True)
+    seal = models.ImageField(upload_to='branch_seals/', blank=True, null=True)
     branch_admin = models.OneToOneField(User, on_delete=models.SET_NULL, null=True, blank=True, related_name='managed_branch')
 
     scheme_types = models.ManyToManyField('master.SchemeType', blank=True)

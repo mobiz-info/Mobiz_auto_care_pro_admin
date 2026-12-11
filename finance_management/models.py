@@ -258,6 +258,20 @@ class BranchInvoiceCustomisation(BaseModel):
         null=True,
         help_text="Google Review URL to display as a scannable QR code in Invoice PDFs"
     )
+    pdf_header_name_mode = models.CharField(
+        max_length=20,
+        choices=[
+            ('business_name', 'Business Name'),
+            ('regional_name', 'Regional Name'),
+        ],
+        default='business_name',
+        help_text="Select whether Invoice PDF header displays Branch Business Name or Regional Name"
+    )
+    pdf_footer_terms = models.TextField(
+        blank=True,
+        null=True,
+        help_text="Optional footer text / Terms & Conditions displayed on Invoice PDF"
+    )
 
     def __str__(self):
         return f"Invoice Customisation - {self.branch.name}"

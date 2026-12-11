@@ -521,9 +521,11 @@ def api_list_invoices(request):
                 'emission_standard': inv.vehicle.emission_standard.name if inv.vehicle and inv.vehicle.emission_standard else '',
             },
             'branch': inv.branch.name if inv.branch else '',
-            'branch_address': inv.branch.address if inv.branch and hasattr(inv.branch, 'address') else '',
-            'branch_phone': inv.branch.phone if inv.branch and hasattr(inv.branch, 'phone') else '',
-            'branch_email': inv.branch.email if inv.branch and hasattr(inv.branch, 'email') else '',
+            'branch_business_name': (inv.branch.business_name or '') if inv.branch else '',
+            'branch_business_regional_name': (inv.branch.business_regional_name or '') if inv.branch else '',
+            'branch_address': (inv.branch.address or (inv.branch.company.address if inv.branch.company else '')) if inv.branch else '',
+            'branch_phone': (inv.branch.phone or (inv.branch.company.phone if inv.branch.company else '')) if inv.branch else '',
+            'branch_email': (inv.branch.email or (inv.branch.company.email if inv.branch.company else '')) if inv.branch else '',
             'branch_gst': inv.branch.gst_number if inv.branch and hasattr(inv.branch, 'gst_number') else '',
             'company_trn': (inv.branch.gst_number if inv.branch and inv.branch.gst_number else (inv.branch.company.gst_number or inv.branch.company.tin_pan_no if inv.branch and inv.branch.company else '')) or '',
             'payment_mode': (
@@ -534,8 +536,14 @@ def api_list_invoices(request):
                 else ('Credit' if inv.invoice_type == 'creditinvoice' else 'Cash')
             ),
             'branch_logo': request.build_absolute_uri(inv.branch.logo.url) if inv.branch and inv.branch.logo else '',
-            'company_logo': request.build_absolute_uri(inv.branch.company.logo_color.url) if inv.branch and inv.branch.company and inv.branch.company.logo_color else '',
-            'company_seal': request.build_absolute_uri(inv.branch.company.company_seal.url) if inv.branch and inv.branch.company and getattr(inv.branch.company, 'company_seal', None) else '',
+            'company_logo': request.build_absolute_uri(
+                inv.branch.logo.url if (inv.branch and inv.branch.logo)
+                else inv.branch.company.logo_color.url
+            ) if inv.branch and (inv.branch.logo or (inv.branch.company and inv.branch.company.logo_color)) else '',
+            'company_seal': request.build_absolute_uri(
+                inv.branch.seal.url if (inv.branch and getattr(inv.branch, 'seal', None))
+                else inv.branch.company.company_seal.url
+            ) if inv.branch and (getattr(inv.branch, 'seal', None) or (inv.branch.company and getattr(inv.branch.company, 'company_seal', None))) else '',
             'services': services_data,
             'extras': extras_data,
             'trading_items': [
@@ -568,6 +576,8 @@ def api_list_invoices(request):
                 'show_vehicle_emission_std': inv.branch.invoice_customisation.show_vehicle_emission_std if inv.branch and hasattr(inv.branch, 'invoice_customisation') and inv.branch.invoice_customisation else True,
                 'show_vehicle_odometer': inv.branch.invoice_customisation.show_vehicle_odometer if inv.branch and hasattr(inv.branch, 'invoice_customisation') and inv.branch.invoice_customisation else True,
                 'google_review_url': (inv.branch.invoice_customisation.google_review_url or '') if inv.branch and hasattr(inv.branch, 'invoice_customisation') and inv.branch.invoice_customisation else '',
+                'pdf_header_name_mode': (inv.branch.invoice_customisation.pdf_header_name_mode or 'business_name') if inv.branch and hasattr(inv.branch, 'invoice_customisation') and inv.branch.invoice_customisation else 'business_name',
+                'pdf_footer_terms': (inv.branch.invoice_customisation.pdf_footer_terms or '') if inv.branch and hasattr(inv.branch, 'invoice_customisation') and inv.branch.invoice_customisation else '',
             },
         })
 
@@ -703,9 +713,9 @@ def invoice_thermal_receipt(request, pk):
     credit_note_amount = invoice.credit_note_amount or Decimal('0.00')
     balance = max(Decimal('0.00'), invoice.total - invoice.amount_collected - credit_note_amount)
 
-    company_name = 'AL BAB AL ABYAD AUTO SERVICES L.L.C'
-    if invoice.branch and invoice.branch.company and invoice.branch.company.company_name:
-        company_name = invoice.branch.company.company_name
+    company_obj = invoice.branch.company if (invoice.branch and invoice.branch.company) else None
+    branch_cust = getattr(invoice.branch, 'invoice_customisation', None) if invoice.branch else None
+    company_name = _resolve_invoice_header_name(invoice.branch, company_obj, branch_cust) or 'AL BAB AL ABYAD AUTO SERVICES L.L.C'
 
     company_trn = ''
     if invoice.branch:
@@ -739,11 +749,16 @@ def invoice_thermal_receipt(request, pk):
         currency = getattr(invoice.branch.company.country, 'currency_symbol', 'AED') or 'AED'
 
     logo_url = ''
-    if invoice.branch and invoice.branch.company:
-        if invoice.branch.company.logo_bw:
-            logo_url = invoice.branch.company.logo_bw.url
-        elif invoice.branch.company.logo_color:
-            logo_url = invoice.branch.company.logo_color.url
+    if invoice.branch:
+        if getattr(invoice.branch, 'logo_bw', None):
+            logo_url = invoice.branch.logo_bw.url
+        elif invoice.branch.logo:
+            logo_url = invoice.branch.logo.url
+        elif invoice.branch.company:
+            if invoice.branch.company.logo_bw:
+                logo_url = invoice.branch.company.logo_bw.url
+            elif invoice.branch.company.logo_color:
+                logo_url = invoice.branch.company.logo_color.url
 
     items_list = []
     for item in invoice.items.all():
@@ -2462,6 +2477,19 @@ def expense_head_detail_report(request, pk):
     return render(request,'reports/expense_head_detail_report.html',context)
 
 
+def _resolve_invoice_header_name(branch, company, customisation=None) -> str:
+    """Resolve header business title from Branch/Customisation settings with clean fallbacks."""
+    mode = getattr(customisation, 'pdf_header_name_mode', 'business_name') if customisation else 'business_name'
+    b_eng = (getattr(branch, 'business_name', None) or '').strip() if branch else ''
+    b_reg = (getattr(branch, 'business_regional_name', None) or '').strip() if branch else ''
+    b_name = (getattr(branch, 'name', None) or '').strip() if branch else ''
+    c_name = (getattr(company, 'company_name', None) or '').strip() if company else ''
+
+    if mode == 'regional_name':
+        return b_reg or b_eng or c_name or b_name
+    return (b_eng or c_name or b_name).upper()
+
+
 def _build_qr_data_uri(url: str) -> str:
     """Return a base64 SVG data URI for the given URL using ReportLab (no extra deps)."""
     if not url:
@@ -2538,6 +2566,9 @@ def generate_invoice_pdf_file(invoice, base_url):
     if invoice.branch and hasattr(invoice.branch, 'invoice_customisation'):
         customisation = invoice.branch.invoice_customisation
 
+    company_obj = (invoice.branch.company if invoice.branch else None) or (invoice.customer.company if invoice.customer else None)
+    header_business_name = _resolve_invoice_header_name(invoice.branch, company_obj, customisation)
+    pdf_footer_terms = (getattr(customisation, 'pdf_footer_terms', None) or '').strip() if customisation else ''
     google_review_url = (getattr(customisation, 'google_review_url', None) or '').strip() if customisation else ''
     google_review_qr_data_uri = _build_qr_data_uri(google_review_url) if google_review_url else ''
 
@@ -2549,6 +2580,8 @@ def generate_invoice_pdf_file(invoice, base_url):
         'company_trn': company_trn,
         'clean_branch_address': clean_branch_address,
         'customisation': customisation,
+        'header_business_name': header_business_name,
+        'pdf_footer_terms': pdf_footer_terms,
         'google_review_url': google_review_url,
         'google_review_qr_data_uri': google_review_qr_data_uri,
     }
@@ -5467,6 +5500,8 @@ def invoice_customisation_manage(request, branch_id):
             'allow_negative_stock': False,
             'show_odometer_next_km': False,
             'google_review_url': None,
+            'pdf_header_name_mode': 'business_name',
+            'pdf_footer_terms': '',
         }
     )
 
@@ -5492,6 +5527,9 @@ def invoice_customisation_manage(request, branch_id):
         customisation.allow_negative_stock = (request.POST.get('allow_negative_stock') == 'on')
         customisation.show_odometer_next_km = (request.POST.get('show_odometer_next_km') == 'on')
         customisation.google_review_url = (request.POST.get('google_review_url') or '').strip() or None
+        header_mode = (request.POST.get('pdf_header_name_mode') or 'business_name').strip()
+        customisation.pdf_header_name_mode = header_mode if header_mode in ('business_name', 'regional_name') else 'business_name'
+        customisation.pdf_footer_terms = (request.POST.get('pdf_footer_terms') or '').strip() or None
         customisation.save()
 
         messages.success(request, f"Invoice customisation for {branch.name} saved successfully.")

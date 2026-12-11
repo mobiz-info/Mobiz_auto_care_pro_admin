@@ -134,8 +134,11 @@ def api_login(request):
                     subscription_active = False
                     subscription_days_left = -1
 
-            company_logo = request.build_absolute_uri(company.logo_color.url) if company and company.logo_color else ''
-            company_seal = request.build_absolute_uri(company.company_seal.url) if company and getattr(company, 'company_seal', None) else ''
+            branch_obj = user.managed_branch if (role == 'BRANCH_ADMIN' and hasattr(user, 'managed_branch') and user.managed_branch) else None
+            logo_field = (branch_obj.logo if (branch_obj and branch_obj.logo) else None) or (company.logo_color if company else None)
+            seal_field = (branch_obj.seal if (branch_obj and getattr(branch_obj, 'seal', None)) else None) or (company.company_seal if company and getattr(company, 'company_seal', None) else None)
+            company_logo = request.build_absolute_uri(logo_field.url) if logo_field else ''
+            company_seal = request.build_absolute_uri(seal_field.url) if seal_field else ''
 
             # Check if Auto Insurance category is enabled for this company's branches
             has_insurance_module = False
@@ -2004,9 +2007,13 @@ def api_create_invoice(request):
             _wa_thread.start()
             whatsapp_triggered = True
             
-        company_logo = request.build_absolute_uri(invoice.branch.company.logo_color.url) if invoice.branch and invoice.branch.company and invoice.branch.company.logo_color else ''
-        company_seal = request.build_absolute_uri(invoice.branch.company.company_seal.url) if invoice.branch and invoice.branch.company and getattr(invoice.branch.company, 'company_seal', None) else ''
-        branch_logo = request.build_absolute_uri(invoice.branch.logo.url) if invoice.branch and invoice.branch.logo else ''
+        _b_obj = invoice.branch
+        _c_obj = (_b_obj.company if _b_obj else None)
+        _logo_f = (_b_obj.logo if (_b_obj and _b_obj.logo) else None) or (_c_obj.logo_color if _c_obj else None)
+        _seal_f = (_b_obj.seal if (_b_obj and getattr(_b_obj, 'seal', None)) else None) or (_c_obj.company_seal if _c_obj and getattr(_c_obj, 'company_seal', None) else None)
+        company_logo = request.build_absolute_uri(_logo_f.url) if _logo_f else ''
+        company_seal = request.build_absolute_uri(_seal_f.url) if _seal_f else ''
+        branch_logo = request.build_absolute_uri(_b_obj.logo.url) if _b_obj and _b_obj.logo else ''
         company_trn = (invoice.branch.gst_number if invoice.branch and invoice.branch.gst_number else (invoice.branch.company.gst_number or invoice.branch.company.tin_pan_no if invoice.branch and invoice.branch.company else '')) or ''
 
         from finance_management.models import Receipt
@@ -2284,9 +2291,13 @@ def api_update_invoice(request):
                 import traceback
                 _reminder_logger.error(f"[Reminder] Error updating reminder plans for {invoice.invoice_number}: {e}\n{traceback.format_exc()}")
 
-            company_logo = request.build_absolute_uri(invoice.branch.company.logo_color.url) if invoice.branch and invoice.branch.company and invoice.branch.company.logo_color else ''
-            company_seal = request.build_absolute_uri(invoice.branch.company.company_seal.url) if invoice.branch and invoice.branch.company and getattr(invoice.branch.company, 'company_seal', None) else ''
-            branch_logo = request.build_absolute_uri(invoice.branch.logo.url) if invoice.branch and invoice.branch.logo else ''
+            _b_obj = invoice.branch
+            _c_obj = (_b_obj.company if _b_obj else None)
+            _logo_f = (_b_obj.logo if (_b_obj and _b_obj.logo) else None) or (_c_obj.logo_color if _c_obj else None)
+            _seal_f = (_b_obj.seal if (_b_obj and getattr(_b_obj, 'seal', None)) else None) or (_c_obj.company_seal if _c_obj and getattr(_c_obj, 'company_seal', None) else None)
+            company_logo = request.build_absolute_uri(_logo_f.url) if _logo_f else ''
+            company_seal = request.build_absolute_uri(_seal_f.url) if _seal_f else ''
+            branch_logo = request.build_absolute_uri(_b_obj.logo.url) if _b_obj and _b_obj.logo else ''
             company_trn = (invoice.branch.gst_number if invoice.branch and invoice.branch.gst_number else (invoice.branch.company.gst_number or invoice.branch.company.tin_pan_no if invoice.branch and invoice.branch.company else '')) or ''
 
             from finance_management.models import Receipt
@@ -7635,15 +7646,20 @@ def api_report_staff_income(request):
             except Exception:
                 pass
 
-        company_logo_url = ''
-        if inv.branch and hasattr(inv.branch, 'company') and inv.branch.company and hasattr(inv.branch.company, 'logo_color') and inv.branch.company.logo_color:
+        company_logo_url = branch_logo_url
+        if not company_logo_url and inv.branch and hasattr(inv.branch, 'company') and inv.branch.company and hasattr(inv.branch.company, 'logo_color') and inv.branch.company.logo_color:
             try:
                 company_logo_url = request.build_absolute_uri(inv.branch.company.logo_color.url)
             except Exception:
                 pass
 
         company_seal_url = ''
-        if inv.branch and hasattr(inv.branch, 'company') and inv.branch.company and hasattr(inv.branch.company, 'company_seal') and inv.branch.company.company_seal:
+        if inv.branch and getattr(inv.branch, 'seal', None):
+            try:
+                company_seal_url = request.build_absolute_uri(inv.branch.seal.url)
+            except Exception:
+                pass
+        if not company_seal_url and inv.branch and hasattr(inv.branch, 'company') and inv.branch.company and hasattr(inv.branch.company, 'company_seal') and inv.branch.company.company_seal:
             try:
                 company_seal_url = request.build_absolute_uri(inv.branch.company.company_seal.url)
             except Exception:
