@@ -95,14 +95,14 @@
             <div class="form-group">
                 <label for="{{ form.business_name.id_for_label }}">Branch Business Name</label>
                 {{ form.business_name }}
-                <small style="color: #64748b; font-size: 0.78rem; display: block; margin-top: 4px;">Displayed on Invoice PDF header when Business Name mode is selected.</small>
+                
                 {% if form.business_name.errors %}<div class="error-text">{{ form.business_name.errors.0 }}</div>{% endif %}
             </div>
 
             <div class="form-group">
                 <label for="{{ form.business_regional_name.id_for_label }}">Branch Business Regional Name</label>
                 {{ form.business_regional_name }}
-                <small style="color: #64748b; font-size: 0.78rem; display: block; margin-top: 4px;">Optional regional language name (e.g. Arabic / Malayalam) for Invoice PDF header.</small>
+                
                 {% if form.business_regional_name.errors %}<div class="error-text">{{ form.business_regional_name.errors.0 }}</div>{% endif %}
             </div>
             
