@@ -585,14 +585,14 @@
     <div class="summary-wrapper">
         <table class="summary-table">
             {% if invoice.tax_amount > 0 %}
-                {% if invoice.discount > 0 %}
+                {% if display_discount > 0 or invoice.discount > 0 %}
                     <tr>
-                        <td class="summary-label">Subtotal</td>
-                        <td class="summary-value">{{ currency }}{{ invoice.subtotal|floatformat:2 }}</td>
+                        <td class="summary-label">{% if show_inclusive_labels %}Subtotal (Incl. Tax){% else %}Subtotal{% endif %}</td>
+                        <td class="summary-value">{{ currency }}{% if display_subtotal is not None %}{{ display_subtotal|floatformat:2 }}{% else %}{{ invoice.subtotal|floatformat:2 }}{% endif %}</td>
                     </tr>
                     <tr>
                         <td class="summary-label">Discount</td>
-                        <td class="summary-value">- {{ currency }}{{ invoice.discount|floatformat:2 }}</td>
+                        <td class="summary-value">- {{ currency }}{% if display_discount is not None %}{{ display_discount|floatformat:2 }}{% else %}{{ invoice.discount|floatformat:2 }}{% endif %}</td>
                     </tr>
                 {% endif %}
                 <tr>
@@ -600,7 +600,7 @@
                     <td class="summary-value">{{ currency }}{% if amount_before_tax is not None %}{{ amount_before_tax|floatformat:2 }}{% else %}{{ invoice.subtotal|floatformat:2 }}{% endif %}</td>
                 </tr>
                 <tr>
-                    <td class="summary-label">Tax Amount</td>
+                    <td class="summary-label">{% if show_inclusive_labels %}Tax Amount (Incl.){% else %}Tax Amount{% endif %}</td>
                     <td class="summary-value">{{ currency }}{{ invoice.tax_amount|floatformat:2 }}</td>
                 </tr>
             {% else %}

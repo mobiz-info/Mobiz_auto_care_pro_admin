@@ -582,6 +582,7 @@ def api_list_invoices(request):
                 'pdf_footer_terms': (inv.branch.invoice_customisation.pdf_footer_terms or '') if inv.branch and hasattr(inv.branch, 'invoice_customisation') and inv.branch.invoice_customisation else '',
                 'pdf_footer_terms_arabic': (inv.branch.invoice_customisation.pdf_footer_terms_arabic or '') if inv.branch and hasattr(inv.branch, 'invoice_customisation') and inv.branch.invoice_customisation else '',
                 'enable_invoice_signatures': bool(inv.branch.invoice_customisation.enable_invoice_signatures) if inv.branch and hasattr(inv.branch, 'invoice_customisation') and inv.branch.invoice_customisation else False,
+                'is_tax_inclusive': bool(inv.branch.company.is_tax_inclusive) if inv.branch and inv.branch.company else False,
             },
         })
 
@@ -2573,6 +2574,27 @@ def generate_invoice_pdf_file(invoice, base_url):
         customisation = invoice.branch.invoice_customisation
 
     company_obj = (invoice.branch.company if invoice.branch else None) or (invoice.customer.company if invoice.customer else None)
+    items_table_sum = Decimal('0.00')
+    for it in invoice.items.filter(is_operational=False):
+        qty_d = Decimal(str(it.qty or 1))
+        rate_d = Decimal(str(it.rate or 0))
+        net_d = Decimal(str(it.net_taxable_amount)) if (it.net_taxable_amount is not None and it.net_taxable_amount > 0) else (qty_d * rate_d)
+        items_table_sum += net_d
+    tax_val = invoice.tax_amount or Decimal('0.00')
+    disc_val = invoice.discount or Decimal('0.00')
+    sub_val = invoice.subtotal or Decimal('0.00')
+    tot_val = invoice.total or Decimal('0.00')
+    is_tax_inclusive_company = bool(getattr(company_obj, 'is_tax_inclusive', False)) if company_obj else False
+    is_inclusive_calc = (tax_val > Decimal('0.00')) and (is_tax_inclusive_company or items_table_sum > (sub_val + Decimal('0.05')))
+    if is_inclusive_calc and items_table_sum > Decimal('0.00'):
+        display_subtotal = items_table_sum
+        display_discount = max(Decimal('0.00'), items_table_sum - tot_val) if disc_val > Decimal('0.00') else Decimal('0.00')
+        show_inclusive_labels = True
+    else:
+        display_subtotal = sub_val
+        display_discount = disc_val
+        show_inclusive_labels = False
+
     header_business_name = _resolve_invoice_header_name(invoice.branch, company_obj, customisation)
     pdf_footer_terms = (getattr(customisation, 'pdf_footer_terms', None) or '').strip() if customisation else ''
     pdf_footer_terms_arabic = (getattr(customisation, 'pdf_footer_terms_arabic', None) or '').strip() if customisation else ''
@@ -2584,6 +2606,9 @@ def generate_invoice_pdf_file(invoice, base_url):
         'invoice': invoice,
         'balance': balance,
         'amount_before_tax': amount_before_tax,
+        'display_subtotal': display_subtotal,
+        'display_discount': display_discount,
+        'show_inclusive_labels': show_inclusive_labels,
         'currency': currency,
         'payment_mode': payment_mode,
         'company_trn': company_trn,
