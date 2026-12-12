@@ -536,6 +536,8 @@ def api_list_invoices(request):
                 else ('Credit' if inv.invoice_type == 'creditinvoice' else 'Cash')
             ),
             'branch_logo': request.build_absolute_uri(inv.branch.logo.url) if inv.branch and inv.branch.logo else '',
+            'supervisor_signature_url': request.build_absolute_uri(inv.supervisor_signature.url) if getattr(inv, 'supervisor_signature', None) else '',
+            'customer_signature_url': request.build_absolute_uri(inv.customer_signature.url) if getattr(inv, 'customer_signature', None) else '',
             'company_logo': request.build_absolute_uri(
                 inv.branch.logo.url if (inv.branch and inv.branch.logo)
                 else inv.branch.company.logo_color.url
@@ -578,6 +580,8 @@ def api_list_invoices(request):
                 'google_review_url': (inv.branch.invoice_customisation.google_review_url or '') if inv.branch and hasattr(inv.branch, 'invoice_customisation') and inv.branch.invoice_customisation else '',
                 'pdf_header_name_mode': (inv.branch.invoice_customisation.pdf_header_name_mode or 'business_name') if inv.branch and hasattr(inv.branch, 'invoice_customisation') and inv.branch.invoice_customisation else 'business_name',
                 'pdf_footer_terms': (inv.branch.invoice_customisation.pdf_footer_terms or '') if inv.branch and hasattr(inv.branch, 'invoice_customisation') and inv.branch.invoice_customisation else '',
+                'pdf_footer_terms_arabic': (inv.branch.invoice_customisation.pdf_footer_terms_arabic or '') if inv.branch and hasattr(inv.branch, 'invoice_customisation') and inv.branch.invoice_customisation else '',
+                'enable_invoice_signatures': bool(inv.branch.invoice_customisation.enable_invoice_signatures) if inv.branch and hasattr(inv.branch, 'invoice_customisation') and inv.branch.invoice_customisation else False,
             },
         })
 
@@ -2569,6 +2573,8 @@ def generate_invoice_pdf_file(invoice, base_url):
     company_obj = (invoice.branch.company if invoice.branch else None) or (invoice.customer.company if invoice.customer else None)
     header_business_name = _resolve_invoice_header_name(invoice.branch, company_obj, customisation)
     pdf_footer_terms = (getattr(customisation, 'pdf_footer_terms', None) or '').strip() if customisation else ''
+    pdf_footer_terms_arabic = (getattr(customisation, 'pdf_footer_terms_arabic', None) or '').strip() if customisation else ''
+    enable_invoice_signatures = bool(getattr(customisation, 'enable_invoice_signatures', False)) if customisation else False
     google_review_url = (getattr(customisation, 'google_review_url', None) or '').strip() if customisation else ''
     google_review_qr_data_uri = _build_qr_data_uri(google_review_url) if google_review_url else ''
 
@@ -2582,6 +2588,8 @@ def generate_invoice_pdf_file(invoice, base_url):
         'customisation': customisation,
         'header_business_name': header_business_name,
         'pdf_footer_terms': pdf_footer_terms,
+        'pdf_footer_terms_arabic': pdf_footer_terms_arabic,
+        'enable_invoice_signatures': enable_invoice_signatures,
         'google_review_url': google_review_url,
         'google_review_qr_data_uri': google_review_qr_data_uri,
     }
@@ -5502,6 +5510,8 @@ def invoice_customisation_manage(request, branch_id):
             'google_review_url': None,
             'pdf_header_name_mode': 'business_name',
             'pdf_footer_terms': '',
+            'pdf_footer_terms_arabic': '',
+            'enable_invoice_signatures': False,
         }
     )
 
@@ -5530,6 +5540,8 @@ def invoice_customisation_manage(request, branch_id):
         header_mode = (request.POST.get('pdf_header_name_mode') or 'business_name').strip()
         customisation.pdf_header_name_mode = header_mode if header_mode in ('business_name', 'regional_name') else 'business_name'
         customisation.pdf_footer_terms = (request.POST.get('pdf_footer_terms') or '').strip() or None
+        customisation.pdf_footer_terms_arabic = (request.POST.get('pdf_footer_terms_arabic') or '').strip() or None
+        customisation.enable_invoice_signatures = (request.POST.get('enable_invoice_signatures') == 'on')
         customisation.save()
 
         messages.success(request, f"Invoice customisation for {branch.name} saved successfully.")

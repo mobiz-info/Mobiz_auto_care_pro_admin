@@ -949,6 +949,7 @@ def api_get_services(request):
         send_invoice_via_whatsapp = bool(branch_customisation.send_invoice_via_whatsapp) if branch_customisation else False
         oil_change_odometer_required = branch_customisation.oil_change_odometer_required if branch_customisation else True
         oil_change_reminder_required = branch_customisation.oil_change_reminder_required if branch_customisation else True
+        enable_invoice_signatures = bool(branch_customisation.enable_invoice_signatures) if branch_customisation else False
 
         from master.models import get_smoke_test_validity_options
         smoke_test_validity_options = get_smoke_test_validity_options(company=company)
@@ -968,6 +969,7 @@ def api_get_services(request):
             'whatsapp_invoice_enabled': whatsapp_invoice_enabled,
             'oil_change_odometer_required': oil_change_odometer_required,
             'oil_change_reminder_required': oil_change_reminder_required,
+            'enable_invoice_signatures': enable_invoice_signatures,
             'smoke_test_validity_options': smoke_test_validity_options,
         })
         
@@ -1580,6 +1582,38 @@ def _save_invoice_service_detail(item, detail_data, invoice, vehicle, user):
             pass
 
 
+def _save_invoice_signatures_from_payload(invoice, data):
+    """Decode base64 PNG signatures (if provided) and save onto Invoice."""
+    import base64
+    from django.core.files.base import ContentFile
+
+    changed = False
+    for payload_key, field_name, prefix in (
+        ('supervisor_signature_base64', 'supervisor_signature', 'sup'),
+        ('customer_signature_base64', 'customer_signature', 'cust'),
+    ):
+        if payload_key not in data:
+            continue
+        raw_val = data.get(payload_key)
+        if raw_val is None or str(raw_val).strip() == '':
+            setattr(invoice, field_name, None)
+            changed = True
+            continue
+        b64_str = str(raw_val).strip()
+        if ',' in b64_str and b64_str.lower().startswith('data:'):
+            b64_str = b64_str.split(',', 1)[1]
+        try:
+            img_bytes = base64.b64decode(b64_str)
+            if img_bytes:
+                fname = f"{prefix}_{invoice.id}.png"
+                getattr(invoice, field_name).save(fname, ContentFile(img_bytes), save=False)
+                changed = True
+        except Exception:
+            pass
+    if changed:
+        invoice.save(update_fields=['supervisor_signature', 'customer_signature'])
+
+
 @csrf_exempt
 def api_create_invoice(request):
     if request.method != 'POST':
@@ -1801,6 +1835,8 @@ def api_create_invoice(request):
                 invoice.save(update_fields=['date'])
             except Exception:
                 pass
+
+        _save_invoice_signatures_from_payload(invoice, data)
 
         # Link assigned staff members
         staff_ids = data.get('staff_ids') or data.get('staffs') or []
@@ -2032,6 +2068,8 @@ def api_create_invoice(request):
             'company_logo': company_logo,
             'company_seal': company_seal,
             'branch_logo': branch_logo,
+            'supervisor_signature_url': request.build_absolute_uri(invoice.supervisor_signature.url) if getattr(invoice, 'supervisor_signature', None) else '',
+            'customer_signature_url': request.build_absolute_uri(invoice.customer_signature.url) if getattr(invoice, 'customer_signature', None) else '',
             'branch': invoice.branch.name if invoice.branch else '',
             'branch_address': invoice.branch.address if invoice.branch and hasattr(invoice.branch, 'address') else '',
             'branch_phone': invoice.branch.phone if invoice.branch and hasattr(invoice.branch, 'phone') else '',
@@ -2131,6 +2169,7 @@ def api_update_invoice(request):
                     pass
 
             invoice.save()
+            _save_invoice_signatures_from_payload(invoice, data)
 
             # Update assigned staff members
             staff_ids = data.get('staff_ids') or data.get('staffs') or []
@@ -2329,6 +2368,8 @@ def api_update_invoice(request):
             'company_logo': company_logo,
             'company_seal': company_seal,
             'branch_logo': branch_logo,
+            'supervisor_signature_url': request.build_absolute_uri(invoice.supervisor_signature.url) if getattr(invoice, 'supervisor_signature', None) else '',
+            'customer_signature_url': request.build_absolute_uri(invoice.customer_signature.url) if getattr(invoice, 'customer_signature', None) else '',
             'branch': invoice.branch.name if invoice.branch else '',
             'branch_address': invoice.branch.address if invoice.branch and hasattr(invoice.branch, 'address') else '',
             'branch_phone': invoice.branch.phone if invoice.branch and hasattr(invoice.branch, 'phone') else '',
@@ -7684,6 +7725,8 @@ def api_report_staff_income(request):
             'vehicle_type': inv.vehicle.vehicle_type_model.name if inv.vehicle and hasattr(inv.vehicle, 'vehicle_type_model') and inv.vehicle.vehicle_type_model else '',
             'branch': inv.branch.name if inv.branch else '',
             'branch_logo': branch_logo_url,
+            'supervisor_signature_url': request.build_absolute_uri(inv.supervisor_signature.url) if getattr(inv, 'supervisor_signature', None) else '',
+            'customer_signature_url': request.build_absolute_uri(inv.customer_signature.url) if getattr(inv, 'customer_signature', None) else '',
             'company_logo': company_logo_url,
             'company_seal': company_seal_url,
             'services': services_data,

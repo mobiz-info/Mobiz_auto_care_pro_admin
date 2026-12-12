@@ -461,11 +461,11 @@
 
         </div>
 
-        <div class="switch-toggle-card" style="display: block;">
+        <div class="switch-toggle-card" style="display: block; margin-bottom: 14px;">
             <div style="display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 10px; flex-wrap: wrap;">
-                <span style="font-size: 0.95rem; font-weight: 600; color: #1e293b;">Footer Text / Terms &amp; Conditions</span>
+                <span style="font-size: 0.95rem; font-weight: 600; color: #1e293b;">Footer Text / Terms &amp; Conditions (English)</span>
                 <span style="display: inline-flex; align-items: center; gap: 4px; padding: 2px 8px; border-radius: 12px; font-size: 0.72rem; font-weight: 600; background: #ede9fe; color: #5b21b6;">
-                    <i class="ph ph-scroll"></i> Shown Below Notes in PDF
+                    <i class="ph ph-scroll"></i> Shown Left in PDF
                 </span>
             </div>
             <textarea
@@ -473,8 +473,44 @@
                 id="pdf_footer_terms"
                 rows="3"
                 class="form-control"
-                placeholder="Enter terms & conditions or footer notice ..."
+                placeholder="Enter English terms &amp; conditions or footer notice..."
             >{{ customisation.pdf_footer_terms|default:'' }}</textarea>
+        </div>
+
+        <div class="switch-toggle-card" style="display: block; margin-bottom: 14px;">
+            <div style="display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 10px; flex-wrap: wrap;">
+                <span style="font-size: 0.95rem; font-weight: 600; color: #1e293b;">Footer Text / Terms &amp; Conditions (Arabic)</span>
+                <span style="display: inline-flex; align-items: center; gap: 4px; padding: 2px 8px; border-radius: 12px; font-size: 0.72rem; font-weight: 600; background: #e0f2fe; color: #0369a1;">
+                    <i class="ph ph-translate"></i> Shown Right in PDF
+                </span>
+            </div>
+            <textarea
+                name="pdf_footer_terms_arabic"
+                id="pdf_footer_terms_arabic"
+                rows="3"
+                dir="rtl"
+                class="form-control"
+                style="text-align: right;"
+                placeholder="أدخل الشروط والأحكام أو ملاحظات التذييل بالعربية..."
+            >{{ customisation.pdf_footer_terms_arabic|default:'' }}</textarea>
+        </div>
+
+        <div class="switch-toggle-card">
+            <div style="flex: 1;">
+                <div style="display: flex; align-items: center; gap: 8px; margin-bottom: 4px; flex-wrap: wrap;">
+                    <span style="font-size: 0.95rem; font-weight: 600; color: #1e293b;">Supervisor &amp; Customer Signature (App &amp; Invoice PDF)</span>
+                    <span style="display: inline-flex; align-items: center; gap: 4px; padding: 2px 8px; border-radius: 12px; font-size: 0.72rem; font-weight: 600; background: #dcfce7; color: #15803d;">
+                        <i class="ph ph-pen-nib"></i> Signature Capture
+                    </span>
+                </div>
+                <div style="font-size: 0.78rem; color: #64748b;">
+                    When enabled, the mobile app Create Invoice screen shows Supervisor &amp; Customer signature pads and displays both signatures on Invoice PDFs.
+                </div>
+            </div>
+            <label class="switch">
+                <input type="checkbox" name="enable_invoice_signatures" id="enable_invoice_signatures" {% if customisation.enable_invoice_signatures %}checked{% endif %}>
+                <span class="slider"></span>
+            </label>
         </div>
 
         <!-- Form Actions -->

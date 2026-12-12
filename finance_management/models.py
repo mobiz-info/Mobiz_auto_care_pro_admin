@@ -33,6 +33,18 @@ class Invoice(BaseModel):
     
     remarks = models.TextField(blank=True, null=True)
     show_warranty_in_pdf = models.BooleanField(default=False, help_text="Include Warranty & Free Top-Up details in invoice PDF")
+    supervisor_signature = models.ImageField(
+        upload_to='invoice_signatures/supervisor/',
+        blank=True,
+        null=True,
+        help_text="Supervisor signature captured from app"
+    )
+    customer_signature = models.ImageField(
+        upload_to='invoice_signatures/customer/',
+        blank=True,
+        null=True,
+        help_text="Customer signature captured from app"
+    )
     
     def __str__(self):
         return f"INV-{self.invoice_number} - {self.customer.name}"
@@ -271,6 +283,15 @@ class BranchInvoiceCustomisation(BaseModel):
         blank=True,
         null=True,
         help_text="Optional footer text / Terms & Conditions displayed on Invoice PDF"
+    )
+    pdf_footer_terms_arabic = models.TextField(
+        blank=True,
+        null=True,
+        help_text="Optional Arabic footer text / Terms & Conditions displayed alongside English in Invoice PDF"
+    )
+    enable_invoice_signatures = models.BooleanField(
+        default=False,
+        help_text="Show Supervisor & Customer Signature section in App Create Invoice and Invoice PDF"
     )
 
     def __str__(self):

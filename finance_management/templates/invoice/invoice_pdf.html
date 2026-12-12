@@ -39,7 +39,7 @@
         .company-details h2 {
             margin: 0 0 5px 0;
             color: #1e3a8a;
-            font-size: 20pt;
+            font-size: 17pt;
             font-weight: 700;
             letter-spacing: -0.5px;
         }
@@ -54,7 +54,7 @@
         .invoice-title h1 {
             margin: 0 0 10px 0;
             color: #0f172a;
-            font-size: 24pt;
+            font-size: 21pt;
             font-weight: 800;
             letter-spacing: -1px;
         }
@@ -696,13 +696,58 @@
     </div>
     {% endif %}
 
-    <!-- Terms & Conditions / Footer Text -->
-    {% if pdf_footer_terms %}
+    <!-- Terms & Conditions / Footer Text (English Left, Arabic Right) -->
+    {% if pdf_footer_terms or pdf_footer_terms_arabic %}
     <div style="margin-top: 10px; border: 1px solid #e2e8f0; border-radius: 6px; padding: 8px 12px; background-color: #ffffff; page-break-inside: avoid;">
-        <div style="font-size: 8pt; font-weight: 700; color: #475569; text-transform: uppercase; letter-spacing: 0.5px; margin-bottom: 3px;">
-            Terms &amp; Conditions
-        </div>
-        <div style="font-size: 8pt; color: #475569; line-height: 1.45; white-space: pre-wrap;">{{ pdf_footer_terms }}</div>
+        <table style="width: 100%; border-collapse: collapse;">
+            <tr>
+                {% if pdf_footer_terms %}
+                <td style="{% if pdf_footer_terms_arabic %}width: 50%; padding-right: 10px; border-right: 1px solid #e2e8f0;{% else %}width: 100%;{% endif %} vertical-align: top; text-align: left;" dir="ltr">
+                    <div style="font-size: 8pt; font-weight: 700; color: #475569; text-transform: uppercase; letter-spacing: 0.5px; margin-bottom: 3px;">
+                        Terms &amp; Conditions
+                    </div>
+                    <div style="font-size: 8pt; color: #475569; line-height: 1.45; white-space: pre-wrap;">{{ pdf_footer_terms }}</div>
+                </td>
+                {% endif %}
+                {% if pdf_footer_terms_arabic %}
+                <td style="{% if pdf_footer_terms %}width: 50%; padding-left: 10px;{% else %}width: 100%;{% endif %} vertical-align: top; text-align: right;" dir="rtl">
+                    <div style="font-size: 8.5pt; font-weight: 700; color: #475569; margin-bottom: 3px;">
+                        الشروط والأحكام
+                    </div>
+                    <div style="font-size: 8.2pt; color: #475569; line-height: 1.5; white-space: pre-wrap;">{{ pdf_footer_terms_arabic }}</div>
+                </td>
+                {% endif %}
+            </tr>
+        </table>
+    </div>
+    {% endif %}
+
+    <!-- Supervisor & Customer Signatures (Shown only when enabled in Customisation) -->
+    {% if enable_invoice_signatures %}
+    <div style="margin-top: 12px; border: 1px solid #e2e8f0; border-radius: 6px; padding: 8px 14px; background-color: #f8fafc; page-break-inside: avoid;">
+        <table style="width: 100%; border-collapse: collapse;">
+            <tr>
+                <td style="width: 48%; text-align: center; vertical-align: bottom; padding-right: 12px;">
+                    <div style="min-height: 46px; display: flex; align-items: flex-end; justify-content: center; margin-bottom: 4px;">
+                        {% if invoice.supervisor_signature %}
+                            <img src="{{ invoice.supervisor_signature.url }}" alt="Supervisor Signature" style="max-height: 44px; max-width: 160px; object-fit: contain;" />
+                        {% endif %}
+                    </div>
+                    <div style="border-top: 1px solid #94a3b8; width: 80%; margin: 0 auto 3px auto;"></div>
+                    <div style="font-size: 8pt; font-weight: 600; color: #334155;">Supervisor Signature</div>
+                </td>
+                <td style="width: 4%;"></td>
+                <td style="width: 48%; text-align: center; vertical-align: bottom; padding-left: 12px;">
+                    <div style="min-height: 46px; display: flex; align-items: flex-end; justify-content: center; margin-bottom: 4px;">
+                        {% if invoice.customer_signature %}
+                            <img src="{{ invoice.customer_signature.url }}" alt="Customer Signature" style="max-height: 44px; max-width: 160px; object-fit: contain;" />
+                        {% endif %}
+                    </div>
+                    <div style="border-top: 1px solid #94a3b8; width: 80%; margin: 0 auto 3px auto;"></div>
+                    <div style="font-size: 8pt; font-weight: 600; color: #334155;">Customer Signature</div>
+                </td>
+            </tr>
+        </table>
     </div>
     {% endif %}
 
