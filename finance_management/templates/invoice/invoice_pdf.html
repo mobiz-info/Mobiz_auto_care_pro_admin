@@ -584,21 +584,36 @@
     <!-- Summary -->
     <div class="summary-wrapper">
         <table class="summary-table">
-            <tr>
-                <td class="summary-label">Subtotal</td>
-                <td class="summary-value">{{ currency }}{{ invoice.subtotal|floatformat:2 }}</td>
-            </tr>
-            {% if invoice.discount > 0 %}
-                <tr>
-                    <td class="summary-label">Discount</td>
-                    <td class="summary-value">- {{ currency }}{{ invoice.discount|floatformat:2 }}</td>
-                </tr>
-            {% endif %}
             {% if invoice.tax_amount > 0 %}
+                {% if invoice.discount > 0 %}
+                    <tr>
+                        <td class="summary-label">Subtotal</td>
+                        <td class="summary-value">{{ currency }}{{ invoice.subtotal|floatformat:2 }}</td>
+                    </tr>
+                    <tr>
+                        <td class="summary-label">Discount</td>
+                        <td class="summary-value">- {{ currency }}{{ invoice.discount|floatformat:2 }}</td>
+                    </tr>
+                {% endif %}
+                <tr>
+                    <td class="summary-label">Amount Before Tax</td>
+                    <td class="summary-value">{{ currency }}{% if amount_before_tax is not None %}{{ amount_before_tax|floatformat:2 }}{% else %}{{ invoice.subtotal|floatformat:2 }}{% endif %}</td>
+                </tr>
                 <tr>
                     <td class="summary-label">Tax Amount</td>
                     <td class="summary-value">{{ currency }}{{ invoice.tax_amount|floatformat:2 }}</td>
                 </tr>
+            {% else %}
+                <tr>
+                    <td class="summary-label">Subtotal</td>
+                    <td class="summary-value">{{ currency }}{{ invoice.subtotal|floatformat:2 }}</td>
+                </tr>
+                {% if invoice.discount > 0 %}
+                    <tr>
+                        <td class="summary-label">Discount</td>
+                        <td class="summary-value">- {{ currency }}{{ invoice.discount|floatformat:2 }}</td>
+                    </tr>
+                {% endif %}
             {% endif %}
             <tr class="summary-total">
                 <td class="summary-label" style="color: #1e3a8a;">Total</td>

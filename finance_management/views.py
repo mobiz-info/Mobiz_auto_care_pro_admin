@@ -2530,7 +2530,9 @@ def generate_invoice_pdf_file(invoice, base_url):
         os.environ['DYLD_FALLBACK_LIBRARY_PATH'] = '/opt/homebrew/lib:' + os.environ.get('DYLD_FALLBACK_LIBRARY_PATH', '')
     from weasyprint import HTML
     
+    from decimal import Decimal
     balance = invoice.total - invoice.amount_collected
+    amount_before_tax = max(Decimal('0.00'), (invoice.total or Decimal('0.00')) - (invoice.tax_amount or Decimal('0.00')))
     currency = '₹'
     if invoice.branch and invoice.branch.company and invoice.branch.company.country:
         currency = getattr(invoice.branch.company.country, 'currency_symbol', '₹') or '₹'
@@ -2581,6 +2583,7 @@ def generate_invoice_pdf_file(invoice, base_url):
     context = {
         'invoice': invoice,
         'balance': balance,
+        'amount_before_tax': amount_before_tax,
         'currency': currency,
         'payment_mode': payment_mode,
         'company_trn': company_trn,
