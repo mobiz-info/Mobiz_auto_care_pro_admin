@@ -155,8 +155,9 @@ class DashboardView(LoginRequiredMixin, TemplateView):
             # Recent Companies List
             context['recent_companies'] = Client.objects.filter(is_deleted=False).order_by('-date_added')[:6]
 
-            # Expiring Subscriptions List
+            # Expiring Subscriptions List (latest subscription per company only)
             context['expiring_subscriptions'] = Subscription.objects.filter(
+                id__in=Subscription.latest_ids_per_company(),
                 is_deleted=False,
                 end_date__gte=today,
                 end_date__lte=today + timedelta(days=30)
@@ -178,8 +179,9 @@ class DashboardView(LoginRequiredMixin, TemplateView):
                 
             # SUBSCRIPTION CHECK
             subscription = Subscription.objects.filter(
-                    company=company
-                ).order_by('-end_date').first()
+                    company=company,
+                    is_deleted=False,
+                ).order_by('-end_date', '-date_added', '-auto_id').first()
 
             if subscription:
 

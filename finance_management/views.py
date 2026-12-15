@@ -523,9 +523,9 @@ def api_list_invoices(request):
             'branch': inv.branch.name if inv.branch else '',
             'branch_business_name': (inv.branch.business_name or '') if inv.branch else '',
             'branch_business_regional_name': (inv.branch.business_regional_name or '') if inv.branch else '',
-            'branch_address': (inv.branch.address or (inv.branch.company.address if inv.branch.company else '')) if inv.branch else '',
-            'branch_phone': (inv.branch.phone or (inv.branch.company.phone if inv.branch.company else '')) if inv.branch else '',
-            'branch_email': (inv.branch.email or (inv.branch.company.email if inv.branch.company else '')) if inv.branch else '',
+            'branch_address': (inv.branch.address or '') if inv.branch else '',
+            'branch_phone': (inv.branch.phone or '') if inv.branch else '',
+            'branch_email': (inv.branch.email or '') if inv.branch else '',
             'branch_gst': inv.branch.gst_number if inv.branch and hasattr(inv.branch, 'gst_number') else '',
             'company_trn': (inv.branch.gst_number if inv.branch and inv.branch.gst_number else (inv.branch.company.gst_number or inv.branch.company.tin_pan_no if inv.branch and inv.branch.company else '')) or '',
             'payment_mode': (
@@ -2483,16 +2483,15 @@ def expense_head_detail_report(request, pk):
 
 
 def _resolve_invoice_header_name(branch, company, customisation=None) -> str:
-    """Resolve header business title from Branch/Customisation settings with clean fallbacks."""
+    """Resolve header business title from Branch/Customisation settings without company fallback."""
     mode = getattr(customisation, 'pdf_header_name_mode', 'business_name') if customisation else 'business_name'
     b_eng = (getattr(branch, 'business_name', None) or '').strip() if branch else ''
     b_reg = (getattr(branch, 'business_regional_name', None) or '').strip() if branch else ''
     b_name = (getattr(branch, 'name', None) or '').strip() if branch else ''
-    c_name = (getattr(company, 'company_name', None) or '').strip() if company else ''
 
     if mode == 'regional_name':
-        return b_reg or b_eng or c_name or b_name
-    return (b_eng or c_name or b_name).upper()
+        return b_reg or b_eng or b_name
+    return (b_eng or b_name).upper()
 
 
 def _build_qr_data_uri(url: str) -> str:

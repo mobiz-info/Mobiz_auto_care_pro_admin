@@ -361,9 +361,26 @@ def ajax_get_districts(request):
 # ─── Subscription Views ───────────────────────────────────────────────────────
 
 @login_required
+def _soft_delete_superseded_subscriptions(company, keep_id, user, zero_fee_only=False):
+    """Soft-delete older transactionless subscriptions superseded by a new subscription."""
+    qs = Subscription.objects.filter(
+        company=company,
+        is_deleted=False,
+        renewal_transactions__isnull=True,
+    ).exclude(id=keep_id)
+    if zero_fee_only:
+        qs = qs.filter(usage_fee=0)
+    stale_ids = list(qs.values_list('id', flat=True))
+    if stale_ids:
+        Subscription.objects.filter(id__in=stale_ids).update(is_deleted=True, updater=user)
+
+
 def subscription_list(request):
     search = request.GET.get('search', '')
-    queryset = Subscription.objects.filter(is_deleted=False).select_related('company')
+    queryset = Subscription.objects.filter(
+        id__in=Subscription.latest_ids_per_company(),
+        is_deleted=False,
+    ).select_related('company')
     if search:
         queryset = queryset.filter(company__company_name__icontains=search)
     paginator = Paginator(queryset.order_by('-date_added'), 10)
@@ -383,6 +400,9 @@ def subscription_create(request):
             instance.auto_id = get_auto_id(Subscription)
             instance.creator = request.user
             instance.save()
+            _soft_delete_superseded_subscriptions(
+                instance.company, instance.id, request.user
+            )
             messages.success(request, "Subscription created successfully")
             return redirect('subscription_list')
     return render(request, 'subscription/create.html', {
@@ -520,6 +540,9 @@ def subscription_renew(request, client_id):
                 remarks=form.cleaned_data['remarks'],
                 auto_id=get_auto_id(RenewalTransaction),
                 creator=request.user
+            )
+            _soft_delete_superseded_subscriptions(
+                client, subscription.id, request.user, zero_fee_only=True
             )
             
             messages.success(request, f"Subscription renewed successfully for {client.company_name}.")

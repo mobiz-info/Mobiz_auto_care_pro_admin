@@ -39,7 +39,7 @@
         .company-details h2 {
             margin: 0 0 5px 0;
             color: #1e3a8a;
-            font-size: 17pt;
+            font-size: 14pt;
             font-weight: 700;
             letter-spacing: -0.5px;
         }
@@ -54,7 +54,7 @@
         .invoice-title h1 {
             margin: 0 0 10px 0;
             color: #0f172a;
-            font-size: 21pt;
+            font-size: 17pt;
             font-weight: 800;
             letter-spacing: -1px;
         }
@@ -253,7 +253,7 @@
             padding: 0;
         }
         .thanks-message {
-            font-size: 10pt;
+            font-size: 8.5pt;
             font-weight: 600;
             color: #1e3a8a;
             font-style: italic;
@@ -301,24 +301,17 @@
                         {% endif %}
                         <td style="vertical-align: top;">
                             <div class="company-details">
-                                <h2 dir="auto">{% if header_business_name %}{{ header_business_name }}{% else %}{{ invoice.branch.company.company_name|upper }}{% endif %}</h2>
-                                <p><strong>{{ invoice.branch.name }}</strong></p>
+                                <h2 dir="auto">{% if header_business_name %}{{ header_business_name }}{% else %}{{ invoice.branch.name|upper }}{% endif %}</h2>
                                 {% if clean_branch_address %}
                                     <p>{{ clean_branch_address|linebreaksbr }}</p>
                                 {% elif invoice.branch.address %}
                                     <p>{{ invoice.branch.address|linebreaksbr }}</p>
-                                {% elif invoice.branch.company and invoice.branch.company.address %}
-                                    <p>{{ invoice.branch.company.address|linebreaksbr }}</p>
                                 {% endif %}
                                 {% if invoice.branch.phone %}
                                     <p>Phone: {{ invoice.branch.phone }}</p>
-                                {% elif invoice.branch.company and invoice.branch.company.phone %}
-                                    <p>Phone: {{ invoice.branch.company.phone }}</p>
                                 {% endif %}
                                 {% if invoice.branch.email %}
                                     <p>Email: {{ invoice.branch.email }}</p>
-                                {% elif invoice.branch.company and invoice.branch.company.email %}
-                                    <p>Email: {{ invoice.branch.company.email }}</p>
                                 {% endif %}
                                 {% if invoice.branch.gst_number and not company_trn %}
                                     <p>GSTIN: {{ invoice.branch.gst_number }}</p>
@@ -771,7 +764,7 @@
         <table class="footer-table">
             <tr>
                 <td style="{% if google_review_qr_data_uri %}width: 40%;{% endif %}">
-                    <div class="thanks-message" style="font-size: 10.5pt; font-weight: 700; color: #1e3a8a;">
+                    <div class="thanks-message" style="font-size: 8.5pt; font-weight: 600; color: #1e3a8a;">
                         Thank you for choosing {{ invoice.branch.name }}!
                     </div>
                     <div style="font-size: 8pt; color: #64748b; margin-top: 4px;">

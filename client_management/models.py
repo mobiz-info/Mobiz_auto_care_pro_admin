@@ -107,6 +107,22 @@ class Subscription(BaseModel):
         from django.utils import timezone
         return self.start_date <= timezone.now().date() <= self.end_date
 
+    @classmethod
+    def latest_ids_per_company(cls):
+        """Return primary keys of the latest non-deleted Subscription per active company."""
+        seen_companies = set()
+        latest_ids = []
+        rows = (
+            cls.objects.filter(is_deleted=False, company__is_deleted=False)
+            .order_by('-end_date', '-date_added', '-auto_id')
+            .values_list('id', 'company_id')
+        )
+        for sub_id, comp_id in rows:
+            if comp_id not in seen_companies:
+                seen_companies.add(comp_id)
+                latest_ids.append(sub_id)
+        return latest_ids
+
 
 class SubscriptionNotification(models.Model):
     subscription = models.ForeignKey(
