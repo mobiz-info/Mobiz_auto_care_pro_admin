@@ -2860,7 +2860,7 @@
             } else if (slug === 'wheel_alignment' || slug === 'wheel_balancing' || sName.includes('alignment') || sName.includes('balancing') || sName.includes('wheel')) {
                 const isBalancingOnly = sName.includes('balancing') && !sName.includes('alignment');
                 renderAlignmentCategory(rowId, catBox, isBalancingOnly);
-                if (!isDirectSale && !isBalancingOnly) {
+                if (!isDirectSale && !isBalancingOnly && oilChangeReminderRequired) {
                     setComposerReminderEnabled(true, 90, true);
                 }
             } else if (slug === 'smoke_test' || slug === 'pollution_test' || sName.includes('smoke') || sName.includes('pollution')) {
@@ -3009,20 +3009,22 @@
         if (tyreOdo || slug === 'tyre_change' || sNameLower.includes('tyre')) {
             const odoVal = parseInt(tyreOdo?.value) || 0;
             const nextTyreKm = parseInt(row.querySelector('.tyre-next-km')?.value) || 0;
-            if (!silent && odoVal <= 0) {
-                alert('Please enter Current Odometer (KM) for Tyre Service.');
-                return false;
-            }
-            if (!silent && nextTyreKm <= 0) {
-                alert('Please enter Next Tyre Change Due (KM) for Tyre Service.');
-                return false;
+            if (!silent && oilChangeOdometerRequired) {
+                if (odoVal <= 0) {
+                    alert('Please enter Current Odometer (KM) for Tyre Service.');
+                    return false;
+                }
+                if (nextTyreKm <= 0) {
+                    alert('Please enter Next Tyre Change Due (KM) for Tyre Service.');
+                    return false;
+                }
             }
             serviceDetail = {
                 service_category: 'tyre_change',
                 type: 'tyre_change',
-                odometer_at_service: odoVal,
-                odometer: odoVal,
-                next_tyre_change_km: nextTyreKm
+                odometer_at_service: odoVal || null,
+                odometer: odoVal || null,
+                next_tyre_change_km: nextTyreKm || null
             };
             if (odoVal) paramBadges.push(`Odo: ${odoVal} km`);
             if (nextTyreKm) paramBadges.push(`Next: ${nextTyreKm} km`);
@@ -3037,15 +3039,17 @@
             const nextAlignKm = parseInt(row.querySelector('.alignment-next-km')?.value) || 0;
             const alignNotes = row.querySelector('.alignment-notes')?.value || '';
             if (!silent && !isBalancingOnly) {
-                if (odoVal <= 0) {
-                    alert('Please enter Current Odometer (KM) for Wheel Alignment.');
-                    return false;
+                if (oilChangeOdometerRequired) {
+                    if (odoVal <= 0) {
+                        alert('Please enter Current Odometer (KM) for Wheel Alignment.');
+                        return false;
+                    }
+                    if (nextAlignKm <= 0) {
+                        alert('Please enter Next Alignment Due (KM) for Wheel Alignment.');
+                        return false;
+                    }
                 }
-                if (nextAlignKm <= 0) {
-                    alert('Please enter Next Alignment Due (KM) for Wheel Alignment.');
-                    return false;
-                }
-                if (!isDirectSale && (!reminderEnabled || collectedReminders.length === 0)) {
+                if (!isDirectSale && oilChangeReminderRequired && (!reminderEnabled || collectedReminders.length === 0)) {
                     alert('Please enable and set at least one Reminder Date for Wheel Alignment.');
                     return false;
                 }
@@ -3432,6 +3436,7 @@
     function renderAlignmentCategory(rowId, box, isBalancingOnly = false) {
         const currOdo = (currentVehicleData && currentVehicleData.current_odometer_km) ? currentVehicleData.current_odometer_km : '';
         const nextKm = currOdo ? (parseInt(currOdo) + 5000) : '';
+        const reqSuffix = oilChangeOdometerRequired ? ' *' : ' (Optional)';
 
         box.innerHTML = `
             <div class="category-box-title" style="color:var(--primary-navy);"><i class="ph ph-arrows-clockwise"></i> Wheel Alignment & Balancing Details</div>
@@ -3448,11 +3453,11 @@
             ${isBalancingOnly ? '' : `
             <div class="form-grid" style="grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));">
                 <div class="form-group">
-                    <label>Current Odometer (km) *</label>
+                    <label>Current Odometer (km)${reqSuffix}</label>
                     <input type="number" class="form-control alignment-odometer" value="${currOdo}" placeholder="e.g. 45000" oninput="updateNextKm(this, '${rowId}_next_alignment_km', 5000)">
                 </div>
                 <div class="form-group">
-                    <label>Next Alignment Due (km) *</label>
+                    <label>Next Alignment Due (km)${reqSuffix}</label>
                     <input type="number" id="${rowId}_next_alignment_km" class="form-control alignment-next-km" value="${nextKm}" placeholder="e.g. 50000">
                 </div>
                 <div class="form-group">
@@ -3536,16 +3541,17 @@
     function renderTyreCategory(rowId, box) {
         const currOdo = (currentVehicleData && currentVehicleData.current_odometer_km) ? currentVehicleData.current_odometer_km : '';
         const nextKm = currOdo ? (parseInt(currOdo) + 40000) : '';
+        const reqSuffix = oilChangeOdometerRequired ? ' *' : ' (Optional)';
 
         box.innerHTML = `
             <div class="category-box-title"><i class="ph ph-circle"></i> Tyre Service Odometer Details</div>
             <div class="form-grid" style="grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));">
                 <div class="form-group">
-                    <label>Current Odometer (km) *</label>
+                    <label>Current Odometer (km)${reqSuffix}</label>
                     <input type="number" class="form-control tyre-odometer" value="${currOdo}" placeholder="e.g. 45000" oninput="updateNextKm(this, '${rowId}_tyre_next_km', 40000)">
                 </div>
                 <div class="form-group">
-                    <label>Next Tyre Change (km) *</label>
+                    <label>Next Tyre Change (km)${reqSuffix}</label>
                     <input type="number" id="${rowId}_tyre_next_km" class="form-control tyre-next-km" value="${nextKm}" placeholder="e.g. 85000">
                 </div>
             </div>

@@ -247,14 +247,14 @@ class BranchInvoiceCustomisation(BaseModel):
         help_text="Automatically send invoice via WhatsApp upon creation if WhatsApp settings exist"
     )
 
-    # Oil Change & Lubricants validation settings
+    # Global service validation settings (apply across all services using odometer/reminders)
     oil_change_odometer_required = models.BooleanField(
         default=True,
-        help_text="Require current odometer when oil change services are selected"
+        help_text="Require current odometer and next due KM across services (Oil, Tyre, Wheel Alignment)"
     )
     oil_change_reminder_required = models.BooleanField(
         default=True,
-        help_text="Require service reminders when oil change services are selected"
+        help_text="Require service reminders across services (Oil Change, Wheel Alignment)"
     )
     allow_negative_stock = models.BooleanField(
         default=False,
