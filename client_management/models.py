@@ -581,6 +581,19 @@ class Stock(BaseModel):
             return (self.cgst_percent or 0) + (self.sgst_percent or 0)
         return self.igst_percent or 0
 
+    def get_effective_selling_rate(self, latest_purchase_price=0.0):
+        """Return explicit selling_price when set; otherwise apply profit margin to purchase price."""
+        selling = float(getattr(self, 'selling_price', 0) or 0.0)
+        if selling > 0:
+            return selling
+        purchase = float(latest_purchase_price or 0.0)
+        if purchase <= 0:
+            purchase = float(getattr(self, 'purchase_rate', 0) or 0.0)
+        if purchase > 0:
+            margin = float(getattr(self, 'profit_margin_percent', 0) or 0.0)
+            return round(purchase * (1 + margin / 100.0), 2)
+        return 0.0
+
     def save(self, *args, **kwargs):
         if self.product_code and not self.part_number:
             self.part_number = self.product_code

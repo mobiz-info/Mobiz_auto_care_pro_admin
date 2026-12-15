@@ -6380,14 +6380,7 @@ def api_job_card_accessories_search(request):
     for s in stocks_qs.select_related('group', 'sub_group')[:50]:
         last_purchase = PurchaseInvoiceItem.objects.filter(stock_item=s, is_deleted=False).order_by('-date_added').first()
         purchase_price = float(last_purchase.rate) if last_purchase else 0.0
-        profit_margin = float(s.profit_margin_percent or 0.0)
-
-        if float(getattr(s, 'selling_price', 0) or 0) > 0:
-            rate = float(s.selling_price)
-        elif purchase_price > 0:
-            rate = round(purchase_price * (1 + profit_margin / 100.0), 2)
-        else:
-            rate = 0.0
+        rate = s.get_effective_selling_rate(purchase_price)
 
         tax_percent = float(getattr(s, 'vat_percent', 0) or 0) or float((s.cgst_percent or 0) + (s.sgst_percent or 0) + (s.igst_percent or 0))
         rate_with_tax = round(rate * (1 + tax_percent / 100.0), 2)

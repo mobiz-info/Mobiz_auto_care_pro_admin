@@ -3688,11 +3688,7 @@ def invoice_create(request):
     stock_items_json_list = []
     for s in stock_items_list:
         purchase_price = latest_purchases.get(s.id, 0.0)
-        profit_margin = float(s.profit_margin_percent or 0.0)
-        if purchase_price > 0:
-            calc_rate = round(purchase_price * (1 + profit_margin / 100.0), 2)
-        else:
-            calc_rate = float(getattr(s, 'selling_price', 0.0) or 0.0)
+        calc_rate = s.get_effective_selling_rate(purchase_price)
         stock_items_json_list.append({
             'id': str(s.id),
             'name': s.item_name,
