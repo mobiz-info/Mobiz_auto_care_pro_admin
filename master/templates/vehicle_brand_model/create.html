@@ -6,6 +6,119 @@
 
 {% block content %}
 
+<style>
+    .picker-trigger-btn {
+        width: 100%;
+        text-align: left;
+        display: flex;
+        justify-content: space-between;
+        align-items: center;
+        background: #fff;
+        cursor: pointer;
+        padding: 10px 14px;
+        border: 1px solid #cbd5e1;
+        border-radius: 8px;
+        font-size: 0.95rem;
+        transition: border-color 0.2s, box-shadow 0.2s;
+    }
+    .picker-trigger-btn:hover {
+        border-color: #3b82f6;
+    }
+    .picker-trigger-btn:focus {
+        outline: none;
+        border-color: #3b82f6;
+        box-shadow: 0 0 0 3px rgba(59, 130, 246, 0.15);
+    }
+    .vbm-modal-overlay {
+        position: fixed;
+        inset: 0;
+        background: rgba(15, 23, 42, 0.55);
+        display: none;
+        align-items: center;
+        justify-content: center;
+        z-index: 9999;
+        padding: 16px;
+    }
+    .vbm-modal-overlay.open {
+        display: flex;
+    }
+    .vbm-modal-dialog {
+        background: #ffffff;
+        width: 100%;
+        max-width: 560px;
+        max-height: 82vh;
+        border-radius: 14px;
+        box-shadow: 0 20px 45px rgba(15, 23, 42, 0.25);
+        display: flex;
+        flex-direction: column;
+        overflow: hidden;
+    }
+    .vbm-modal-header {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        padding: 16px 20px;
+        border-bottom: 1px solid #e2e8f0;
+    }
+    .vbm-modal-header h4 {
+        margin: 0;
+        font-size: 1.05rem;
+        font-weight: 700;
+        color: #0f172a;
+        display: flex;
+        align-items: center;
+        gap: 8px;
+    }
+    .vbm-modal-close {
+        border: none;
+        background: transparent;
+        font-size: 1.5rem;
+        line-height: 1;
+        color: #64748b;
+        cursor: pointer;
+    }
+    .vbm-modal-body {
+        padding: 16px 20px;
+        display: flex;
+        flex-direction: column;
+        gap: 10px;
+        overflow: hidden;
+        flex: 1;
+    }
+    .vbm-modal-results {
+        overflow-y: auto;
+        max-height: 50vh;
+        display: flex;
+        flex-direction: column;
+        gap: 8px;
+    }
+    .vbm-option-item {
+        padding: 10px 14px;
+        border: 1px solid #e2e8f0;
+        border-radius: 8px;
+        background: #ffffff;
+        cursor: pointer;
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        font-size: 0.92rem;
+        color: #0f172a;
+        transition: all 0.15s;
+        text-align: left;
+        width: 100%;
+    }
+    .vbm-option-item:hover {
+        border-color: #3b82f6;
+        background: #eff6ff;
+    }
+    .vbm-option-item.selected {
+        border-color: #2563eb;
+        background: #dbeafe;
+        font-weight: 600;
+        color: #1e3a8a;
+    }
+</style>
+
 <div class="premium-form-container">
     <div class="premium-form-title">
         <i class="ph ph-car" style="color: #3b82f6; font-size: 1.5rem;"></i>
@@ -17,7 +130,11 @@
 
         <div class="form-group">
             <label>Vehicle Segment</label>
-            {{ form.vehicle_type_model }}
+            <div style="display:none;">{{ form.vehicle_type_model }}</div>
+            <button type="button" class="picker-trigger-btn" id="segment_picker_btn" onclick="openVbmPicker('segment')">
+                <span id="segment_picker_label" style="color:#64748b;">-- Search &amp; Select Vehicle Segment --</span>
+                <i class="ph ph-magnifying-glass" style="color:#3b82f6;"></i>
+            </button>
             {% if form.vehicle_type_model.errors %}
                 <div style="color:red; font-size:0.8rem; margin-top:4px;">{{ form.vehicle_type_model.errors.0 }}</div>
             {% endif %}
@@ -25,7 +142,11 @@
 
         <div class="form-group">
             <label>Vehicle Make</label>
-            {{ form.make }}
+            <div style="display:none;">{{ form.make }}</div>
+            <button type="button" class="picker-trigger-btn" id="make_picker_btn" onclick="openVbmPicker('make')">
+                <span id="make_picker_label" style="color:#64748b;">-- Search &amp; Select Vehicle Make --</span>
+                <i class="ph ph-magnifying-glass" style="color:#3b82f6;"></i>
+            </button>
             {% if form.make.errors %}
                 <div style="color:red; font-size:0.8rem; margin-top:4px;">{{ form.make.errors.0 }}</div>
             {% endif %}
@@ -51,5 +172,143 @@
         </div>
     </form>
 </div>
+
+<!-- Searchable Picker Modal (Vehicle Segment / Vehicle Make) -->
+<div id="vbmSearchModal" class="vbm-modal-overlay" onclick="if(event.target === this) closeVbmPicker();">
+    <div class="vbm-modal-dialog">
+        <div class="vbm-modal-header">
+            <h4 id="vbm_modal_title"><i class="ph ph-magnifying-glass" style="color:#3b82f6;"></i> Select</h4>
+            <button type="button" class="vbm-modal-close" onclick="closeVbmPicker()">&times;</button>
+        </div>
+        <div class="vbm-modal-body">
+            <input type="text" id="vbm_modal_search_input" class="form-control"
+                placeholder="Type to search..."
+                oninput="renderVbmModalResults()">
+            <div id="vbm_modal_count" style="font-size:0.82rem; color:#64748b; font-weight:600;"></div>
+            <div id="vbm_modal_results" class="vbm-modal-results"></div>
+        </div>
+    </div>
+</div>
+
+<script>
+    const VBM_PICKERS = {
+        segment: {
+            selectId: '{{ form.vehicle_type_model.id_for_label }}',
+            labelId: 'segment_picker_label',
+            placeholder: '-- Search & Select Vehicle Segment --',
+            title: '<i class="ph ph-car" style="color:#3b82f6;"></i> Select Vehicle Segment',
+            searchPlaceholder: 'Search vehicle segment...'
+        },
+        make: {
+            selectId: '{{ form.make.id_for_label }}',
+            labelId: 'make_picker_label',
+            placeholder: '-- Search & Select Vehicle Make --',
+            title: '<i class="ph ph-factory" style="color:#3b82f6;"></i> Select Vehicle Make',
+            searchPlaceholder: 'Search vehicle make (e.g. Jetour, Toyota)...'
+        }
+    };
+
+    let activeVbmPickerKey = null;
+
+    function syncVbmPickerLabel(key) {
+        const cfg = VBM_PICKERS[key];
+        const sel = document.getElementById(cfg.selectId);
+        const lbl = document.getElementById(cfg.labelId);
+        if (!sel || !lbl) return;
+        const opt = sel.options[sel.selectedIndex];
+        if (sel.value && opt && opt.text) {
+            lbl.textContent = opt.text;
+            lbl.style.color = '#0f172a';
+            lbl.style.fontWeight = '600';
+        } else {
+            lbl.textContent = cfg.placeholder;
+            lbl.style.color = '#64748b';
+            lbl.style.fontWeight = '400';
+        }
+    }
+
+    function openVbmPicker(key) {
+        activeVbmPickerKey = key;
+        const cfg = VBM_PICKERS[key];
+        document.getElementById('vbm_modal_title').innerHTML = cfg.title;
+        const inp = document.getElementById('vbm_modal_search_input');
+        inp.value = '';
+        inp.placeholder = cfg.searchPlaceholder;
+        renderVbmModalResults();
+        document.getElementById('vbmSearchModal').classList.add('open');
+        setTimeout(() => inp.focus(), 50);
+    }
+
+    function closeVbmPicker() {
+        document.getElementById('vbmSearchModal').classList.remove('open');
+        activeVbmPickerKey = null;
+    }
+
+    function selectVbmOption(val) {
+        if (!activeVbmPickerKey) return;
+        const cfg = VBM_PICKERS[activeVbmPickerKey];
+        const sel = document.getElementById(cfg.selectId);
+        if (sel) {
+            sel.value = val;
+            sel.dispatchEvent(new Event('change'));
+        }
+        syncVbmPickerLabel(activeVbmPickerKey);
+        closeVbmPicker();
+    }
+
+    function renderVbmModalResults() {
+        if (!activeVbmPickerKey) return;
+        const cfg = VBM_PICKERS[activeVbmPickerKey];
+        const sel = document.getElementById(cfg.selectId);
+        const query = (document.getElementById('vbm_modal_search_input').value || '').trim().toLowerCase();
+        const resultsEl = document.getElementById('vbm_modal_results');
+        const countEl = document.getElementById('vbm_modal_count');
+        if (!sel || !resultsEl) return;
+
+        const allOpts = Array.from(sel.options).filter(o => o.value !== '');
+        const filtered = query
+            ? allOpts.filter(o => o.text.toLowerCase().includes(query))
+            : allOpts;
+
+        if (countEl) {
+            countEl.textContent = `Showing ${filtered.length} of ${allOpts.length}`;
+        }
+
+        resultsEl.innerHTML = '';
+        if (filtered.length === 0) {
+            resultsEl.innerHTML = '<div style="padding:18px; text-align:center; color:#64748b; font-size:0.9rem;">No matching options found.</div>';
+            return;
+        }
+
+        const currentVal = sel.value;
+        filtered.forEach(opt => {
+            const btn = document.createElement('button');
+            btn.type = 'button';
+            btn.className = 'vbm-option-item' + (opt.value === currentVal ? ' selected' : '');
+            btn.onclick = () => selectVbmOption(opt.value);
+
+            const nameSpan = document.createElement('span');
+            nameSpan.textContent = opt.text;
+            btn.appendChild(nameSpan);
+
+            if (opt.value === currentVal) {
+                const chk = document.createElement('i');
+                chk.className = 'ph-bold ph-check-circle';
+                chk.style.color = '#2563eb';
+                btn.appendChild(chk);
+            }
+            resultsEl.appendChild(btn);
+        });
+    }
+
+    document.addEventListener('DOMContentLoaded', function() {
+        syncVbmPickerLabel('segment');
+        syncVbmPickerLabel('make');
+    });
+
+    document.addEventListener('keydown', function(e) {
+        if (e.key === 'Escape') closeVbmPicker();
+    });
+</script>
 
 {% endblock %}
