@@ -171,6 +171,10 @@
     .btn-excel-import:hover {
         background: #059669;
     }
+    .stock-list-table th,
+    .stock-list-table td {
+        padding: 12px 12px;
+    }
 </style>
 
 <div class="list-container">
@@ -219,25 +223,19 @@
     </div>
 
     <!-- Table -->
-    <div style="overflow-x: auto;">
-        <table class="premium-table">
+    <div style="width: 100%; overflow-x: auto;">
+        <table class="premium-table stock-list-table">
             <thead>
                 <tr>
                     <th>#</th>
                     <th>Date</th>
                     <th>Product Code</th>
-                    <th>Part / Alt No</th>
-                    <th>Product Name & Brand</th>
+                    <th>Product Name &amp; Brand</th>
                     <th>Category</th>
-                    <th>Sub Category</th>
-                    <th>Country of Origin</th>
-                    <th>Supplier</th>
                     <th>Stock Count</th>
                     <th>Unit</th>
                     <th>Purchase Rate</th>
                     <th>Selling Rate</th>
-                    <th>Tax %</th>
-                    <th>Item Type</th>
                     <th style="text-align:right;">Actions</th>
                 </tr>
             </thead>
@@ -259,18 +257,6 @@
                     </td>
 
                     <td>
-                        {% if stock.part_number %}
-                            <div style="font-size:0.85rem; font-weight:600; color:#1e293b;"><span style="color:#94a3b8; font-weight:400; font-size:0.75rem;">Part:</span> {{ stock.part_number }}</div>
-                        {% endif %}
-                        {% if stock.alternate_part_number %}
-                            <div style="font-size:0.78rem; color:#64748b;"><span style="color:#94a3b8; font-size:0.72rem;">Alt:</span> {{ stock.alternate_part_number }}</div>
-                        {% endif %}
-                        {% if not stock.part_number and not stock.alternate_part_number %}
-                            <span style="color:#94a3b8; font-style:italic;">-</span>
-                        {% endif %}
-                    </td>
-
-                    <td>
                         <div style="display:flex; align-items:center; gap:10px;">
                             <div style="width:32px;height:32px;border-radius:50%;background:#f1f5f9;display:flex;align-items:center;justify-content:center;color:#475569;flex-shrink:0;">
                                 <i class="ph-fill ph-package"></i>
@@ -287,32 +273,6 @@
                     <td>
                         {% if stock.group %}
                             <span style="font-weight:600; color:#334155; font-size:0.85rem;">{{ stock.group.name }}</span>
-                        {% else %}
-                            <span style="color:#94a3b8; font-style:italic;">-</span>
-                        {% endif %}
-                    </td>
-
-                    <td>
-                        {% if stock.sub_group %}
-                            <span style="font-size:0.82rem; color:#64748b;">{{ stock.sub_group.name }}</span>
-                        {% else %}
-                            <span style="color:#94a3b8; font-style:italic;">-</span>
-                        {% endif %}
-                    </td>
-
-                    <td>
-                        {% if stock.country_of_origin %}
-                            <span style="font-size:0.88rem; color:#475569;">{{ stock.country_of_origin }}</span>
-                        {% else %}
-                            <span style="color:#94a3b8; font-style:italic;">-</span>
-                        {% endif %}
-                    </td>
-
-                    <td>
-                        {% if stock.supplier %}
-                            <span style="font-weight:600; color:#1e293b;">{{ stock.supplier.name }}</span>
-                        {% elif stock.supplier_name %}
-                            <span style="font-weight:500; color:#475569;">{{ stock.supplier_name }}</span>
                         {% else %}
                             <span style="color:#94a3b8; font-style:italic;">-</span>
                         {% endif %}
@@ -347,30 +307,6 @@
                         <span style="font-weight:700; color:#16a34a;">{{ stock.selling_price|default:"0.00" }}</span>
                     </td>
 
-                    <td>
-                        <span style="font-weight:600; color:#2563eb; background:#eff6ff; padding:2px 8px; border-radius:4px; font-size:0.84rem;">
-                            {{ stock.tax_percent|default:stock.total_tax_percent|default:"0" }}%
-                        </span>
-                    </td>
-
-                    <td>
-                        {% if stock.is_trading and stock.is_operational %}
-                            <span class="type-badge type-both" title="Trading & Operational Consumable">
-                                <i class="ph-bold ph-swap"></i> Trading & Operational
-                            </span>
-                        {% elif stock.is_trading %}
-                            <span class="type-badge type-trading" title="Trading Item (Billed to customer)">
-                                <i class="ph-bold ph-shopping-cart"></i> Trading
-                            </span>
-                        {% elif stock.is_operational %}
-                            <span class="type-badge type-operational" title="Operational Consumable (Internal use)">
-                                <i class="ph-bold ph-wrench"></i> Operational
-                            </span>
-                        {% else %}
-                            <span style="font-weight:400; color:#94a3b8; font-style:italic;">None</span>
-                        {% endif %}
-                    </td>
-
                     <td style="text-align:right;">
                         <div style="display:flex; gap:8px; justify-content:flex-end;">
                             {% if request.user.is_superuser or stock.company %}
@@ -393,7 +329,7 @@
                 </tr>
                 {% empty %}
                 <tr>
-                    <td colspan="16" style="text-align:center; padding: 40px; color:#94a3b8;">
+                    <td colspan="10" style="text-align:center; padding: 40px; color:#94a3b8;">
                         <i class="ph ph-package" style="font-size:2.2rem; color:#cbd5e1; display:block; margin-bottom:8px;"></i>
                         No stock items found. Click "Add Stock" or "Import Excel" to get started.
                     </td>
@@ -407,11 +343,11 @@
     {% if page_obj.paginator.num_pages > 1 %}
     <div class="pagination">
         {% if page_obj.has_previous %}
-            <a href="?page={{ page_obj.previous_page_number }}&search={{ search }}" class="page-link">Previous</a>
+            <a href="?page={{ page_obj.previous_page_number }}&search={{ search }}&type={{ selected_type }}" class="page-link">Previous</a>
         {% endif %}
         <span>Page {{ page_obj.number }} of {{ page_obj.paginator.num_pages }}</span>
         {% if page_obj.has_next %}
-            <a href="?page={{ page_obj.next_page_number }}&search={{ search }}" class="page-link">Next</a>
+            <a href="?page={{ page_obj.next_page_number }}&search={{ search }}&type={{ selected_type }}" class="page-link">Next</a>
         {% endif %}
     </div>
     {% endif %}
