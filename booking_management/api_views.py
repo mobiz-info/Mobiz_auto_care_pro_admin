@@ -3448,10 +3448,10 @@ def api_send_ready_alert_generic(request):
             import threading
             if setting.is_official_api:
                 from booking_management.api_views import send_whatsapp_template
-                # Official Meta template: 'ready'
+                # The 'ready1' template expects: {{1}} = Customer Name, {{2}} = Vehicle Number, {{3}} = Branch Name
                 threading.Thread(
                     target=send_whatsapp_template,
-                    args=(cleaned_phone, 'ready', [customer_name, vehicle_number]),
+                    args=(cleaned_phone, 'ready1', [customer_name or 'Customer', vehicle_number or 'your vehicle', branch_name]),
                     kwargs={'setting': setting},
                     daemon=True
                 ).start()
