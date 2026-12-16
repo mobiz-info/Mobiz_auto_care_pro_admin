@@ -504,11 +504,56 @@
         .page-link:hover {
             background-color: #f1f5f9;
         }
+
+        .sidebar-backdrop {
+            display: none;
+            position: fixed;
+            inset: 0;
+            background: rgba(15, 23, 42, 0.5);
+            z-index: 95;
+        }
+
+        .sidebar-backdrop.open {
+            display: block;
+        }
+
+        @media (max-width: 900px) {
+            .sidebar {
+                transform: translateX(-100%);
+                transition: transform 0.25s ease;
+            }
+            .sidebar.mobile-open {
+                transform: translateX(0);
+            }
+            .main-wrapper {
+                margin-left: 0;
+                width: 100%;
+                max-width: 100%;
+            }
+            .content-area {
+                padding: 0 12px 20px 12px;
+            }
+            .top-navbar {
+                padding: 0 14px;
+            }
+            .banner-header {
+                padding: 16px 14px 32px 14px;
+                flex-wrap: wrap;
+                gap: 8px;
+            }
+            .list-header {
+                padding: 14px 16px;
+            }
+            .search-input {
+                width: 100%;
+            }
+        }
     </style>
 </head>
 
 <body>
 
+    <div class="sidebar-backdrop" id="sidebarBackdrop"></div>
     <!-- Sidebar -->
     <aside class="sidebar">
         <div class="sidebar-header">
@@ -1440,7 +1485,7 @@
         <!-- Purple Banner Area -->
         <div class="top-banner">
             <div class="top-navbar">
-                <div class="navbar-left">
+                <div class="navbar-left" id="sidebarToggleBtn" title="Toggle Menu">
                     <i class="ph ph-list"></i>
                 </div>
                 <div class="navbar-right">
@@ -1541,6 +1586,27 @@
     </div>
 
     <script>
+        // Mobile Sidebar Toggle
+        const sidebarEl = document.querySelector('.sidebar');
+        const sidebarBackdrop = document.getElementById('sidebarBackdrop');
+        const sidebarToggleBtn = document.getElementById('sidebarToggleBtn');
+        if (sidebarToggleBtn && sidebarEl) {
+            const closeMobileSidebar = () => {
+                sidebarEl.classList.remove('mobile-open');
+                if (sidebarBackdrop) sidebarBackdrop.classList.remove('open');
+            };
+            sidebarToggleBtn.addEventListener('click', function (e) {
+                e.stopPropagation();
+                sidebarEl.classList.toggle('mobile-open');
+                if (sidebarBackdrop) {
+                    sidebarBackdrop.classList.toggle('open', sidebarEl.classList.contains('mobile-open'));
+                }
+            });
+            if (sidebarBackdrop) {
+                sidebarBackdrop.addEventListener('click', closeMobileSidebar);
+            }
+        }
+
         // Toggle Sidebar Dropdowns
         document.querySelectorAll('.dropdown-toggle').forEach(item => {
             item.addEventListener('click', event => {
