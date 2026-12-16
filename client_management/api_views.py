@@ -969,6 +969,7 @@ def api_get_services(request):
         oil_change_odometer_required = branch_customisation.oil_change_odometer_required if branch_customisation else True
         oil_change_reminder_required = branch_customisation.oil_change_reminder_required if branch_customisation else True
         enable_invoice_signatures = bool(branch_customisation.enable_invoice_signatures) if branch_customisation else False
+        enable_custom_final_total = bool(branch_customisation.enable_custom_final_total) if branch_customisation else False
 
         from master.models import get_smoke_test_validity_options
         smoke_test_validity_options = get_smoke_test_validity_options(company=company)
@@ -989,6 +990,7 @@ def api_get_services(request):
             'oil_change_odometer_required': oil_change_odometer_required,
             'oil_change_reminder_required': oil_change_reminder_required,
             'enable_invoice_signatures': enable_invoice_signatures,
+            'enable_custom_final_total': enable_custom_final_total,
             'smoke_test_validity_options': smoke_test_validity_options,
         })
         
@@ -2818,6 +2820,7 @@ def api_get_form_data(request):
         'branches': branches_data,
         'stock_items': stock_items_data,
         'allow_negative_stock': bool(getattr(getattr(branch, 'invoice_customisation', None), 'allow_negative_stock', False)),
+        'enable_custom_final_total': bool(getattr(getattr(branch, 'invoice_customisation', None), 'enable_custom_final_total', False)),
         'whatsapp_templates': whatsapp_templates,
     })
 

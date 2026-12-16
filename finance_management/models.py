@@ -293,6 +293,10 @@ class BranchInvoiceCustomisation(BaseModel):
         default=False,
         help_text="Show Supervisor & Customer Signature section in App Create Invoice and Invoice PDF"
     )
+    enable_custom_final_total = models.BooleanField(
+        default=False,
+        help_text="Show Custom Final Total field in Create Invoice to reverse-calculate Additional Discount"
+    )
 
     def __str__(self):
         return f"Invoice Customisation - {self.branch.name}"

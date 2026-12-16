@@ -582,6 +582,7 @@ def api_list_invoices(request):
                 'pdf_footer_terms': (inv.branch.invoice_customisation.pdf_footer_terms or '') if inv.branch and hasattr(inv.branch, 'invoice_customisation') and inv.branch.invoice_customisation else '',
                 'pdf_footer_terms_arabic': (inv.branch.invoice_customisation.pdf_footer_terms_arabic or '') if inv.branch and hasattr(inv.branch, 'invoice_customisation') and inv.branch.invoice_customisation else '',
                 'enable_invoice_signatures': bool(inv.branch.invoice_customisation.enable_invoice_signatures) if inv.branch and hasattr(inv.branch, 'invoice_customisation') and inv.branch.invoice_customisation else False,
+                'enable_custom_final_total': bool(inv.branch.invoice_customisation.enable_custom_final_total) if inv.branch and hasattr(inv.branch, 'invoice_customisation') and inv.branch.invoice_customisation else False,
                 'is_tax_inclusive': bool(inv.branch.company.is_tax_inclusive) if inv.branch and inv.branch.company else False,
             },
         })
@@ -3954,6 +3955,11 @@ def invoice_create(request):
             str(b.id): bool(getattr(getattr(b, 'invoice_customisation', None), 'allow_negative_stock', False))
             for b in branches_qs
         }),
+        'branch_enable_custom_final_total_json': json.dumps({
+            str(b.id): bool(getattr(getattr(b, 'invoice_customisation', None), 'enable_custom_final_total', False))
+            for b in branches_qs
+        }),
+        'enable_custom_final_total': bool(customisation.enable_custom_final_total) if customisation else False,
         'extras': extras_qs,
         'schemes': scheme_qs,
         'oil_products': oil_products,
@@ -5699,6 +5705,7 @@ def invoice_customisation_manage(request, branch_id):
             'pdf_footer_terms': '',
             'pdf_footer_terms_arabic': '',
             'enable_invoice_signatures': False,
+            'enable_custom_final_total': False,
         }
     )
 
@@ -5729,6 +5736,7 @@ def invoice_customisation_manage(request, branch_id):
         customisation.pdf_footer_terms = (request.POST.get('pdf_footer_terms') or '').strip() or None
         customisation.pdf_footer_terms_arabic = (request.POST.get('pdf_footer_terms_arabic') or '').strip() or None
         customisation.enable_invoice_signatures = (request.POST.get('enable_invoice_signatures') == 'on')
+        customisation.enable_custom_final_total = (request.POST.get('enable_custom_final_total') == 'on')
         customisation.save()
 
         messages.success(request, f"Invoice customisation for {branch.name} saved successfully.")
