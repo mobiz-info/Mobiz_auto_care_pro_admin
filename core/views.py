@@ -335,13 +335,33 @@ def wawy_balance_api(request):
 
 @login_required
 def user_list(request):
-    search_query = request.GET.get('search', '')
-    users = User.objects.exclude(
-        profile__role__name='SUPER_ADMIN'
-    ).order_by('-id')
+    from django.db.models import Q
+
+    search_query = request.GET.get('search', '').strip()
+    users = (
+        User.objects.exclude(profile__role__name='SUPER_ADMIN')
+        .select_related(
+            'profile',
+            'profile__company',
+            'profile__role',
+            'managed_branch',
+            'managed_branch__company',
+            'staff_profile',
+            'staff_profile__company',
+        )
+        .order_by('-id')
+    )
 
     if search_query:
-        users = users.filter(username__icontains=search_query) | users.filter(email__icontains=search_query)
+        users = users.filter(
+            Q(username__icontains=search_query)
+            | Q(email__icontains=search_query)
+            | Q(first_name__icontains=search_query)
+            | Q(last_name__icontains=search_query)
+            | Q(profile__company__company_name__icontains=search_query)
+            | Q(managed_branch__company__company_name__icontains=search_query)
+            | Q(staff_profile__company__company_name__icontains=search_query)
+        ).distinct()
 
     paginator = Paginator(users, 10)
     page_number = request.GET.get('page')
