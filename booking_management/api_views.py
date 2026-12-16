@@ -3668,11 +3668,11 @@ def api_send_thanks_msg_generic(request):
             import threading
             if setting.is_official_api:
                 from booking_management.api_views import send_whatsapp_template
-                # Official Meta template: 'thanks'
+                # Official Meta template: 'thanks1' (Utility/Transactional; falls back to 'thanks' if absent)
                 # Places: {{1}} = Customer Name, {{2}} = Vehicle Number, {{3}} = Branch Name
                 threading.Thread(
                     target=send_whatsapp_template,
-                    args=(cleaned_phone, 'thanks', [customer_name, vehicle_number, branch_name]),
+                    args=(cleaned_phone, 'thanks1', [customer_name, vehicle_number, branch_name]),
                     kwargs={'setting': setting},
                     daemon=True
                 ).start()
