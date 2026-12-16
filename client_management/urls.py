@@ -147,6 +147,7 @@ urlpatterns = [
     path('api/whatsapp/templates/', api_views.api_whatsapp_templates, name='api_whatsapp_templates'),
     path('api/whatsapp/broadcast/', api_views.api_whatsapp_broadcast, name='api_whatsapp_broadcast'),
     path('api/dashboard/stats/', api_views.api_dashboard_stats, name='api_dashboard_stats'),
+    path('api/dashboard/whatsapp-credit/', api_views.api_dashboard_whatsapp_credit, name='api_dashboard_whatsapp_credit'),
     path('api/company/branches/', api_views.api_company_branches, name='api_company_branches'),
     path('api/schemes/available/', api_views.api_available_schemes, name='api_available_schemes'),
     path('api/schemes/branch/', api_views.api_branch_schemes, name='api_branch_schemes'),

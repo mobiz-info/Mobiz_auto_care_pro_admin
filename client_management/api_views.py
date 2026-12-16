@@ -455,6 +455,9 @@ def api_dashboard_stats(request):
             else:
                 inactive_clients_3d += 1
 
+    from client_management.wawy_report_service import get_user_whatsapp_setting
+    wa_setting = get_user_whatsapp_setting(user)
+
     return JsonResponse({
         'success': True,
         'today_jobs': today_jobs,
@@ -481,7 +484,23 @@ def api_dashboard_stats(request):
         'subscription_end_date': subscription_end_date,
         'active_clients_3d': active_clients_3d,
         'inactive_clients_3d': inactive_clients_3d,
+        'has_whatsapp_setting': bool(wa_setting),
+        'wawy_username': wa_setting.username if wa_setting else '',
     })
+
+
+def api_dashboard_whatsapp_credit(request):
+    """Mobile API: return live Wawy WhatsApp credit balance for the logged-in user's company."""
+    if request.method != 'GET':
+        return JsonResponse({'success': False, 'message': 'Only GET allowed'}, status=405)
+
+    user = get_user_from_token(request)
+    if not user:
+        return JsonResponse({'success': False, 'message': 'Unauthorized'}, status=401)
+
+    from client_management.wawy_report_service import get_wawy_balance_payload_for_user
+    force_refresh = request.GET.get('refresh', '').lower() in ('1', 'true', 'yes')
+    return JsonResponse(get_wawy_balance_payload_for_user(user, force_refresh=force_refresh))
 
 
 def _company_branch_from_request(user, branch_id):

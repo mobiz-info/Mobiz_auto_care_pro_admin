@@ -5331,19 +5331,11 @@ def stock_movement_report(request):
     })
 
 
-@login_required
-def whatsapp_conversation_report(request):
-    """Web Report showing WhatsApp Conversational Report & Wawy balance for configured companies."""
-    import csv
+def _resolve_wawy_report_filters(request):
+    """Parse common date range and company Wawy setting for Wawy report views."""
     from datetime import date, datetime, timedelta
-    from django.core.paginator import Paginator
     from client_management.models import Client, WhatsAppSetting
-    from client_management.wawy_report_service import (
-        WawyClientError,
-        fetch_wawy_balance,
-        fetch_wawy_conversation_report,
-        get_user_whatsapp_setting,
-    )
+    from client_management.wawy_report_service import get_user_whatsapp_setting
 
     user = request.user
     today = date.today()
@@ -5364,11 +5356,7 @@ def whatsapp_conversation_report(request):
     if from_date > to_date:
         from_date, to_date = to_date, from_date
 
-    direction = request.GET.get('direction', 'all').strip().lower()
-    status_filter = request.GET.get('status', 'all').strip().lower()
-    search = request.GET.get('search', '').strip()
     company_id_param = request.GET.get('company_id', '').strip()
-
     companies = []
     if user.is_superuser:
         wa_company_ids = (
@@ -5384,6 +5372,24 @@ def whatsapp_conversation_report(request):
             company_id_param = str(companies[0].id)
 
     setting = get_user_whatsapp_setting(user, company_id=company_id_param or None)
+    return from_date, to_date, companies, company_id_param, setting
+
+
+@login_required
+def whatsapp_conversation_report(request):
+    """Web Report showing WhatsApp Conversational Report & Wawy balance for configured companies."""
+    import csv
+    from django.core.paginator import Paginator
+    from client_management.wawy_report_service import (
+        WawyClientError,
+        fetch_wawy_balance,
+        fetch_wawy_conversation_report,
+    )
+
+    from_date, to_date, companies, company_id_param, setting = _resolve_wawy_report_filters(request)
+    direction = request.GET.get('direction', 'all').strip().lower()
+    status_filter = request.GET.get('status', 'all').strip().lower()
+    search = request.GET.get('search', '').strip()
 
     rows = []
     summary = {
@@ -5462,6 +5468,164 @@ def whatsapp_conversation_report(request):
         'search': search,
         'title': 'WhatsApp Conversation Report',
     })
+
+
+@login_required
+def whatsapp_notification_report(request):
+    """Web Report showing Wawy Official WhatsApp Notification Report (template sends & DLR)."""
+    import csv
+    from client_management.wawy_report_service import (
+        WawyClientError,
+        fetch_wawy_balance,
+        fetch_wawy_notification_report,
+    )
+
+    from_date, to_date, companies, company_id_param, setting = _resolve_wawy_report_filters(request)
+    template_filter = request.GET.get('template', '').strip()
+    search = request.GET.get('search', '').strip()
+    is_export = (request.GET.get('export') == 'csv')
+
+    try:
+        current_page = max(1, int(request.GET.get('page') or 1))
+    except ValueError:
+        current_page = 1
+
+    has_local_filter = bool(template_filter or search)
+    rows = []
+    summary = {
+        'total_count': 0,
+        'total_credit': 0,
+        'wawy_balance': '',
+        'wawy_total_pages': 0,
+        'total_web_pages': 1,
+        'loaded_rows': 0,
+        'loaded_cost_usd': 0.0,
+        'exceeds_60_days': False,
+    }
+    wawy_balance = None
+    wawy_error = ''
+
+    if setting:
+        try:
+            scan_pages = 5 if (has_local_filter or is_export) else None
+            report = fetch_wawy_notification_report(
+                setting,
+                from_date,
+                to_date,
+                page=current_page,
+                wawy_pages_per_view=2,
+                scan_max_wawy_pages=scan_pages,
+            )
+            rows = report['rows']
+            summary = report['summary']
+        except WawyClientError as exc:
+            wawy_error = str(exc)
+        except Exception as exc:
+            wawy_error = f'Unexpected error fetching Wawy notification report: {exc}'
+
+        try:
+            bal_res = fetch_wawy_balance(setting)
+            if bal_res.get('success'):
+                wawy_balance = bal_res
+        except Exception:
+            pass
+
+    template_options = sorted({
+        r['template_name'] for r in rows if r.get('template_name')
+    } | {
+        'invoice', 'welcome1', 'thanks1', 'ready1',
+        'alignmentinvoicemsg', 'detailinginvoicemsg', 'quotation',
+        'servicesreminder', 'oilreminder', 'smoketest', 'batteryservice', 'festivalgreeting',
+    })
+
+    filtered_rows = rows
+    if template_filter:
+        tf = template_filter.lower()
+        filtered_rows = [r for r in filtered_rows if r.get('template_name', '').lower() == tf]
+    if search:
+        q = search.lower()
+        filtered_rows = [
+            r for r in filtered_rows
+            if q in r.get('message', '').lower()
+            or q in r.get('template_name', '').lower()
+            or q in r.get('track_id', '').lower()
+            or q in r.get('sender_id', '').lower()
+        ]
+
+    if is_export:
+        response = HttpResponse(content_type='text/csv')
+        response['Content-Disposition'] = f'attachment; filename="WhatsApp_Notification_Report_{from_date}_{to_date}.csv"'
+        writer = csv.writer(response)
+        writer.writerow([
+            'SL No', 'Time of Sending', 'Template', 'Category', 'Track ID',
+            'Sender ID', 'Count', 'Rate (USD)', 'Status', 'Message', 'Document URL',
+        ])
+        for idx, r in enumerate(filtered_rows, 1):
+            writer.writerow([
+                idx, r['sent_at'], r['template_name'], r['category_type'],
+                r['track_id'], r['sender_id'], r['count'], r['rate_usd_display'],
+                r['submit_status'], r['message'], r['document_url'],
+            ])
+        return response
+
+    total_web_pages = summary.get('total_web_pages', 1)
+    if has_local_filter:
+        total_web_pages = 1
+        current_page = 1
+
+    start_index = ((current_page - 1) * 20) + 1 if not has_local_filter else 1
+
+    return render(request, 'reports/whatsapp_notification_report.html', {
+        'has_whatsapp_setting': bool(setting),
+        'wawy_username': setting.username if setting else '',
+        'wawy_balance': wawy_balance,
+        'wawy_error': wawy_error,
+        'summary': summary,
+        'rows': filtered_rows,
+        'filtered_count': len(filtered_rows),
+        'template_options': template_options,
+        'template_filter': template_filter,
+        'search': search,
+        'companies': companies,
+        'company_id': company_id_param,
+        'from_date': from_date.strftime('%Y-%m-%d'),
+        'to_date': to_date.strftime('%Y-%m-%d'),
+        'current_page': current_page,
+        'total_web_pages': total_web_pages,
+        'has_previous': current_page > 1,
+        'has_next': current_page < total_web_pages,
+        'prev_page': current_page - 1,
+        'next_page': current_page + 1,
+        'start_index': start_index,
+        'has_local_filter': has_local_filter,
+        'title': 'WhatsApp Notification Report',
+    })
+
+
+@login_required
+def api_wawy_notification_dlr(request):
+    """AJAX endpoint returning per-recipient DLR details for a Wawy notification Track ID."""
+    from client_management.wawy_report_service import (
+        WawyClientError,
+        fetch_wawy_notification_dlr,
+    )
+
+    from_date, to_date, _, _, setting = _resolve_wawy_report_filters(request)
+    if not setting:
+        return JsonResponse({'success': False, 'message': 'WhatsApp settings not configured.'}, status=400)
+
+    track_id = request.GET.get('track_id', '').strip()
+    time_epoch = request.GET.get('time_epoch', '').strip()
+    if not track_id:
+        return JsonResponse({'success': False, 'message': 'Missing track_id.'}, status=400)
+
+    try:
+        data = fetch_wawy_notification_dlr(setting, track_id, time_epoch, from_date, to_date)
+        return JsonResponse(data)
+    except WawyClientError as exc:
+        return JsonResponse({'success': False, 'message': str(exc)}, status=502)
+    except Exception as exc:
+        return JsonResponse({'success': False, 'message': f'Unexpected error: {exc}'}, status=500)
 
 
 @login_required

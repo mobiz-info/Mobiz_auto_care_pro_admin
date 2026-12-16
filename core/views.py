@@ -315,38 +315,17 @@ class DashboardView(LoginRequiredMixin, TemplateView):
 def wawy_balance_api(request):
     """AJAX endpoint returning the logged-in company's Wawy WhatsApp credit balance."""
     from django.http import JsonResponse
-    from client_management.wawy_report_service import (
-        WawyClientError,
-        fetch_wawy_balance,
-        get_user_whatsapp_setting,
-    )
+    from client_management.wawy_report_service import get_wawy_balance_payload_for_user
 
     company_id = request.GET.get('company_id') or None
-    setting = get_user_whatsapp_setting(request.user, company_id=company_id)
-    if not setting:
-        return JsonResponse({
-            'success': False,
-            'configured': False,
-            'message': 'WhatsApp settings are not configured for this account.',
-        })
-
     force_refresh = request.GET.get('refresh', '').lower() in ('1', 'true', 'yes')
-    try:
-        data = fetch_wawy_balance(setting, force_refresh=force_refresh)
-        data['configured'] = True
-        return JsonResponse(data)
-    except WawyClientError as exc:
-        return JsonResponse({
-            'success': False,
-            'configured': True,
-            'message': str(exc),
-        })
-    except Exception as exc:
-        return JsonResponse({
-            'success': False,
-            'configured': True,
-            'message': f'Unexpected error fetching Wawy balance: {exc}',
-        })
+    return JsonResponse(
+        get_wawy_balance_payload_for_user(
+            request.user,
+            company_id=company_id,
+            force_refresh=force_refresh,
+        )
+    )
 
 
 

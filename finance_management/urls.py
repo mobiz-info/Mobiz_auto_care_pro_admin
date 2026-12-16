@@ -53,6 +53,8 @@ urlpatterns = [
     path('stock-report/', views.stock_report),
     path('reports/stock-movement-report/', views.stock_movement_report, name='stock_movement_report'),
     path('reports/whatsapp-conversation-report/', views.whatsapp_conversation_report, name='whatsapp_conversation_report'),
+    path('reports/whatsapp-notification-report/', views.whatsapp_notification_report, name='whatsapp_notification_report'),
+    path('api/reports/whatsapp-notification-dlr/', views.api_wawy_notification_dlr, name='api_wawy_notification_dlr'),
     path('reports/credit-note-report/', views.credit_note_report, name='credit_note_report'),
     path('credit-note-report/', views.credit_note_report),
     path('api/reports/credit-note-report/', views.api_credit_note_report, name='api_credit_note_report'),

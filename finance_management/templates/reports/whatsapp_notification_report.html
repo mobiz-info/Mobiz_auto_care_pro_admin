@@ -1,0 +1,411 @@
+{% extends 'base.html' %}
+
+{% block title %}WhatsApp Notification Report - Mobiz Autocare Pro{% endblock %}
+{% block page_title %}WhatsApp Notification Report{% endblock %}
+{% block breadcrumb_active %}WhatsApp Notification Report{% endblock %}
+
+{% block content %}
+
+<style>
+    .wnr-wrapper { display: flex; flex-direction: column; gap: 20px; }
+
+    .metrics-grid {
+        display: grid;
+        grid-template-columns: repeat(auto-fit, minmax(175px, 1fr));
+        gap: 16px;
+    }
+    .metric-card {
+        background: #fff;
+        border: 1px solid #e2e8f0;
+        border-radius: 14px;
+        padding: 18px 20px;
+        box-shadow: 0 2px 10px rgba(15, 23, 42, 0.03);
+    }
+    .metric-label { font-size: 0.78rem; font-weight: 600; color: #64748b; text-transform: uppercase; letter-spacing: 0.03em; }
+    .metric-val { font-size: 1.45rem; font-weight: 800; color: #0f172a; margin-top: 6px; }
+    .metric-sub { font-size: 0.76rem; color: #64748b; margin-top: 4px; }
+
+    .filter-card {
+        background: #fff; border: 1px solid #e2e8f0; border-radius: 14px;
+        padding: 18px 20px;
+    }
+    .filter-grid {
+        display: grid;
+        grid-template-columns: repeat(auto-fit, minmax(165px, 1fr));
+        gap: 12px;
+        align-items: end;
+    }
+    .filter-field label {
+        display: block; font-size: 0.78rem; font-weight: 700; color: #334155; margin-bottom: 5px;
+    }
+    .filter-field input, .filter-field select {
+        width: 100%; height: 38px; padding: 6px 10px;
+        border: 1px solid #cbd5e1; border-radius: 8px; font-size: 0.86rem; background: #fff;
+        box-sizing: border-box;
+    }
+
+    .notice-bar {
+        padding: 12px 16px;
+        border-radius: 12px;
+        font-size: 0.85rem;
+        font-weight: 600;
+        display: flex;
+        align-items: center;
+        gap: 10px;
+        flex-wrap: wrap;
+        justify-content: space-between;
+    }
+    .notice-info { background: #eff6ff; border: 1px solid #bfdbfe; color: #1e40af; }
+    .notice-warn { background: #fef3c7; border: 1px solid #fde68a; color: #92400e; }
+    .notice-err { background: #fef2f2; border: 1px solid #fecaca; color: #991b1b; }
+
+    .table-card {
+        background: #fff; border: 1px solid #e2e8f0; border-radius: 14px; overflow: hidden;
+    }
+    .badge-tpl {
+        background: #e0f2fe; color: #0369a1; padding: 3px 9px; border-radius: 6px;
+        font-size: 0.74rem; font-weight: 700; display: inline-block; white-space: nowrap;
+    }
+    .badge-submitted {
+        background: #dcfce7; color: #166534; padding: 3px 9px; border-radius: 6px;
+        font-size: 0.74rem; font-weight: 700; display: inline-block; white-space: nowrap;
+    }
+    .badge-failed {
+        background: #fee2e2; color: #991b1b; padding: 3px 9px; border-radius: 6px;
+        font-size: 0.74rem; font-weight: 700; display: inline-block; white-space: nowrap;
+    }
+    .msg-cell {
+        max-width: 420px;
+        white-space: pre-wrap;
+        word-break: break-word;
+        line-height: 1.45;
+        font-size: 0.84rem;
+        color: #1e293b;
+    }
+    .num-col { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
+    .dlr-btn {
+        background: #eff6ff;
+        color: #1d4ed8;
+        border: 1px solid #bfdbfe;
+        padding: 5px 10px;
+        border-radius: 7px;
+        font-size: 0.76rem;
+        font-weight: 700;
+        cursor: pointer;
+        white-space: nowrap;
+        display: inline-flex;
+        align-items: center;
+        gap: 4px;
+    }
+    .dlr-btn:hover { background: #dbeafe; }
+
+    .dlr-modal-backdrop {
+        display: none;
+        position: fixed;
+        inset: 0;
+        background: rgba(15, 23, 42, 0.55);
+        z-index: 9999;
+        align-items: center;
+        justify-content: center;
+        padding: 16px;
+    }
+    .dlr-modal-card {
+        background: #fff;
+        border-radius: 14px;
+        width: 100%;
+        max-width: 560px;
+        box-shadow: 0 20px 50px rgba(15, 23, 42, 0.25);
+        overflow: hidden;
+    }
+    .dlr-modal-head {
+        background: #0f172a;
+        color: #fff;
+        padding: 14px 18px;
+        display: flex;
+        justify-content: space-between;
+        align-items: center;
+    }
+    .dlr-modal-body {
+        padding: 18px;
+        max-height: 70vh;
+        overflow-y: auto;
+    }
+
+    @media print {
+        .filter-card, .pagination, .dlr-btn, .export-btn-top { display: none !important; }
+    }
+</style>
+
+<div class="wnr-wrapper">
+
+    {% if not has_whatsapp_setting %}
+    <div class="notice-bar notice-warn">
+        <span><i class="ph-fill ph-warning-circle" style="font-size: 1.2rem; vertical-align: middle;"></i> WhatsApp API settings (Wawy username &amp; password) are not configured for this company. Please configure them in Settings → WhatsApp Settings.</span>
+    </div>
+    {% else %}
+
+    {% if wawy_error %}
+    <div class="notice-bar notice-err">
+        <span><i class="ph-fill ph-warning-octagon" style="font-size: 1.2rem; vertical-align: middle;"></i> {{ wawy_error }}</span>
+    </div>
+    {% endif %}
+
+    {% if summary.exceeds_60_days %}
+    <div class="notice-bar notice-warn">
+        <span><i class="ph-fill ph-info" style="font-size: 1.2rem; vertical-align: middle;"></i> Wawy stores notification DLR logs for the last 60 days only. Older dates may return empty results.</span>
+    </div>
+    {% else %}
+    <div class="notice-bar notice-info">
+        <span><i class="ph-fill ph-info" style="font-size: 1.15rem; vertical-align: middle;"></i> Showing live Wawy WhatsApp Notification / Template logs (retained for 60 days){% if wawy_username %} &bull; Account: <strong>{{ wawy_username }}</strong>{% endif %}.</span>
+        <a href="?from_date={{ from_date }}&to_date={{ to_date }}&company_id={{ company_id }}&template={{ template_filter|urlencode }}&search={{ search|urlencode }}&export=csv"
+           class="btn-secondary export-btn-top" style="padding: 6px 12px; border-radius: 8px; font-size: 0.8rem; display: inline-flex; align-items: center; gap: 6px; text-decoration: none;">
+            <i class="ph-bold ph-download-simple"></i> Export CSV
+        </a>
+    </div>
+    {% endif %}
+
+    <!-- Summary KPI Cards -->
+    <div class="metrics-grid">
+        <div class="metric-card">
+            <div class="metric-label">Total Count</div>
+            <div class="metric-val">{{ summary.total_count }}</div>
+            <div class="metric-sub">Showing {{ filtered_count }} on this view</div>
+        </div>
+        <div class="metric-card">
+            <div class="metric-label">Total Credit Used</div>
+            <div class="metric-val" style="color: #15803d;">{{ summary.total_credit }}</div>
+            <div class="metric-sub">Across selected date range</div>
+        </div>
+        <div class="metric-card">
+            <div class="metric-label">Loaded Page Cost (USD)</div>
+            <div class="metric-val" style="color: #000080;">$ {{ summary.loaded_cost_usd|floatformat:4 }}</div>
+            <div class="metric-sub">From {{ summary.loaded_rows }} loaded rows</div>
+        </div>
+        <div class="metric-card">
+            <div class="metric-label">Wawy WhatsApp Balance</div>
+            <div class="metric-val" style="color: #16a34a;">
+                {% if wawy_balance and wawy_balance.whatsapp_balance %}
+                    {{ wawy_balance.whatsapp_balance }}
+                {% elif summary.wawy_balance %}
+                    {{ summary.wawy_balance }}
+                {% else %}
+                    -
+                {% endif %}
+            </div>
+            <div class="metric-sub">{% if wawy_balance and wawy_balance.validity %}Validity: {{ wawy_balance.validity }}{% else %}Official route balance{% endif %}</div>
+        </div>
+    </div>
+
+    <!-- Filter Bar -->
+    <form method="GET" class="filter-card">
+        <div class="filter-grid">
+            <div class="filter-field">
+                <label>From Date</label>
+                <input type="date" name="from_date" value="{{ from_date }}">
+            </div>
+            <div class="filter-field">
+                <label>To Date</label>
+                <input type="date" name="to_date" value="{{ to_date }}">
+            </div>
+            {% if companies %}
+            <div class="filter-field">
+                <label>Company (Wawy Account)</label>
+                <select name="company_id">
+                    {% for c in companies %}
+                    <option value="{{ c.id }}" {% if company_id == c.id|stringformat:'s' %}selected{% endif %}>{{ c.company_name }}</option>
+                    {% endfor %}
+                </select>
+            </div>
+            {% endif %}
+            <div class="filter-field">
+                <label>Template</label>
+                <select name="template">
+                    <option value="">All Templates</option>
+                    {% for tpl in template_options %}
+                    <option value="{{ tpl }}" {% if template_filter == tpl %}selected{% endif %}>{{ tpl }}</option>
+                    {% endfor %}
+                </select>
+            </div>
+            <div class="filter-field">
+                <label>Search</label>
+                <input type="text" name="search" value="{{ search }}" placeholder="Message / track id / sender">
+            </div>
+            <div style="display: flex; gap: 8px;">
+                <button type="submit" class="btn-primary" style="height: 38px; padding: 0 18px; border-radius: 8px;">Apply</button>
+                <a href="{% url 'whatsapp_notification_report' %}" class="btn-secondary" style="height: 38px; display:inline-flex; align-items:center; padding: 0 14px; border-radius: 8px;">Reset</a>
+            </div>
+        </div>
+    </form>
+
+    {% if has_local_filter %}
+    <div style="font-size: 0.8rem; color: #64748b; padding: 0 4px;">
+        Filtered across the most recent 50 notifications in this date range.
+    </div>
+    {% endif %}
+
+    <!-- Notification Log Table -->
+    <div class="table-card" style="overflow-x: auto;">
+        <table class="premium-table">
+            <thead>
+                <tr>
+                    <th>#</th>
+                    <th>Time of Sending</th>
+                    <th>Template</th>
+                    <th>Message &amp; Details</th>
+                    <th>Track ID</th>
+                    <th class="num-col">Count</th>
+                    <th class="num-col">Rate (USD)</th>
+                    <th>Status</th>
+                    <th style="text-align: right;">Delivery</th>
+                </tr>
+            </thead>
+            <tbody>
+                {% for row in rows %}
+                <tr>
+                    <td>{{ start_index|add:forloop.counter0 }}</td>
+                    <td style="white-space: nowrap; color: #475569; font-weight: 600;">{{ row.sent_at }}</td>
+                    <td>
+                        {% if row.template_name %}
+                        <span class="badge-tpl">{{ row.template_name }}</span>
+                        {% else %}
+                        <span style="color:#94a3b8;">-</span>
+                        {% endif %}
+                        {% if row.category_type %}
+                        <div style="font-size: 0.72rem; color: #64748b; margin-top: 4px;">{{ row.category_type }}</div>
+                        {% endif %}
+                    </td>
+                    <td class="msg-cell">
+                        {{ row.message }}
+                        {% if row.document_url %}
+                        <div style="margin-top: 6px;">
+                            <a href="{{ row.document_url }}" target="_blank" style="color: #2563eb; font-weight: 700; font-size: 0.78rem; text-decoration: none;">
+                                <i class="ph-bold ph-file-pdf"></i> View Document
+                            </a>
+                        </div>
+                        {% endif %}
+                        {% if row.sender_id %}
+                        <div style="font-size: 0.74rem; color: #64748b; margin-top: 4px;">SenderID: {{ row.sender_id }}</div>
+                        {% endif %}
+                    </td>
+                    <td style="white-space: nowrap; font-family: monospace; font-weight: 700; color: #334155;">{{ row.track_id|default:"-" }}</td>
+                    <td class="num-col" style="font-weight: 700;">{{ row.count }}</td>
+                    <td class="num-col">$ {{ row.rate_usd|floatformat:4 }}</td>
+                    <td>
+                        {% with st=row.submit_status|lower %}
+                        {% if 'fail' in st %}
+                        <span class="badge-failed">{{ row.submit_status }}</span>
+                        {% else %}
+                        <span class="badge-submitted">{{ row.submit_status }}</span>
+                        {% endif %}
+                        {% endwith %}
+                    </td>
+                    <td style="text-align: right;">
+                        {% if row.track_id %}
+                        <button type="button" class="dlr-btn" onclick="openDlrModal('{{ row.track_id|escapejs }}', '{{ row.time_epoch|escapejs }}')">
+                            <i class="ph-bold ph-eye"></i> Check DLR
+                        </button>
+                        {% else %}
+                        <span style="color: #94a3b8;">-</span>
+                        {% endif %}
+                    </td>
+                </tr>
+                {% empty %}
+                <tr>
+                    <td colspan="9" style="text-align: center; padding: 36px; color: #94a3b8;">
+                        No WhatsApp notifications found for the selected period/filters.
+                    </td>
+                </tr>
+                {% endfor %}
+            </tbody>
+        </table>
+    </div>
+
+    {% if total_web_pages > 1 %}
+    <div class="pagination" style="display: flex; justify-content: center; gap: 8px; flex-wrap: wrap;">
+        {% if has_previous %}
+        <a href="?from_date={{ from_date }}&to_date={{ to_date }}&company_id={{ company_id }}&template={{ template_filter|urlencode }}&search={{ search|urlencode }}&page={{ prev_page }}"
+           class="btn-secondary" style="padding: 8px 14px; border-radius: 8px;">Previous</a>
+        {% endif %}
+        <span style="padding: 8px 14px; font-weight: 700; color: #334155;">
+            Page {{ current_page }} of {{ total_web_pages }}
+        </span>
+        {% if has_next %}
+        <a href="?from_date={{ from_date }}&to_date={{ to_date }}&company_id={{ company_id }}&template={{ template_filter|urlencode }}&search={{ search|urlencode }}&page={{ next_page }}"
+           class="btn-secondary" style="padding: 8px 14px; border-radius: 8px;">Next</a>
+        {% endif %}
+    </div>
+    {% endif %}
+
+    {% endif %}
+</div>
+
+<!-- DLR Detail Modal -->
+<div id="dlrModal" class="dlr-modal-backdrop" onclick="if(event.target===this) closeDlrModal()">
+    <div class="dlr-modal-card">
+        <div class="dlr-modal-head">
+            <div style="font-weight: 700; font-size: 0.95rem;">
+                Delivery Report &bull; Track #<span id="dlrTrackTitle">-</span>
+            </div>
+            <button type="button" onclick="closeDlrModal()" style="background:none; border:none; color:#94a3b8; font-size:1.25rem; cursor:pointer;">&times;</button>
+        </div>
+        <div class="dlr-modal-body" id="dlrModalBody">
+            <div style="text-align:center; padding: 24px; color:#64748b;">Loading delivery status...</div>
+        </div>
+    </div>
+</div>
+
+<script>
+function openDlrModal(trackId, timeEpoch) {
+    const modal = document.getElementById('dlrModal');
+    const title = document.getElementById('dlrTrackTitle');
+    const body = document.getElementById('dlrModalBody');
+    title.textContent = trackId;
+    body.innerHTML = '<div style="text-align:center; padding:24px; color:#64748b;">Loading delivery status from Wawy...</div>';
+    modal.style.display = 'flex';
+
+    const params = new URLSearchParams({
+        track_id: trackId,
+        time_epoch: timeEpoch || '',
+        from_date: '{{ from_date }}',
+        to_date: '{{ to_date }}',
+        company_id: '{{ company_id }}',
+    });
+
+    fetch("{% url 'api_wawy_notification_dlr' %}?" + params.toString(), { credentials: 'same-origin' })
+        .then(r => r.json())
+        .then(data => {
+            if (!data.success) {
+                body.innerHTML = '<div style="padding:12px; background:#fef2f2; color:#991b1b; border-radius:8px;">' + (data.message || 'Unable to fetch DLR.') + '</div>';
+                return;
+            }
+            const recs = data.recipients || [];
+            let html = '<div style="margin-bottom:12px; font-size:0.86rem; font-weight:700; color:#1e293b;">Delivered / Read: ' + (data.delivered_read_count || 0) + '</div>';
+            if (!recs.length) {
+                html += '<div style="color:#64748b; padding:12px 0;">No recipient delivery rows returned yet.</div>';
+            } else {
+                html += '<table class="premium-table" style="width:100%;"><thead><tr><th>Number</th><th>Status</th><th>Reason</th></tr></thead><tbody>';
+                recs.forEach(item => {
+                    const st = (item.status || '').toLowerCase();
+                    const cls = st === 'failed' ? 'badge-failed' : 'badge-submitted';
+                    html += '<tr>' +
+                        '<td style="font-weight:700;">' + (item.number || '-') + '</td>' +
+                        '<td><span class="' + cls + '">' + (item.status || '-') + '</span></td>' +
+                        '<td style="color:#475569;">' + (item.reason || '-') + '</td>' +
+                        '</tr>';
+                });
+                html += '</tbody></table>';
+            }
+            body.innerHTML = html;
+        })
+        .catch(() => {
+            body.innerHTML = '<div style="padding:12px; background:#fef2f2; color:#991b1b; border-radius:8px;">Network error fetching DLR.</div>';
+        });
+}
+
+function closeDlrModal() {
+    document.getElementById('dlrModal').style.display = 'none';
+}
+</script>
+
+{% endblock %}
+

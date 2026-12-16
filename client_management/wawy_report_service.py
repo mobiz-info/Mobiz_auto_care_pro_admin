@@ -331,3 +331,297 @@ def fetch_wawy_conversation_report(
             'exceeds_30_days': exceeds_30_days,
         },
     }
+
+
+def get_wawy_balance_payload_for_user(
+    user,
+    company_id: str | None = None,
+    force_refresh: bool = False,
+) -> dict[str, Any]:
+    """Return normalized Wawy balance JSON payload for web & mobile API endpoints."""
+    setting = get_user_whatsapp_setting(user, company_id=company_id)
+    if not setting:
+        return {
+            'success': False,
+            'configured': False,
+            'message': 'WhatsApp settings are not configured for this account.',
+        }
+    try:
+        data = fetch_wawy_balance(setting, force_refresh=force_refresh)
+        data['configured'] = True
+        return data
+    except WawyClientError as exc:
+        return {
+            'success': False,
+            'configured': True,
+            'username': setting.username,
+            'message': str(exc),
+        }
+    except Exception as exc:
+        return {
+            'success': False,
+            'configured': True,
+            'username': setting.username,
+            'message': f'Unexpected error fetching Wawy balance: {exc}',
+        }
+
+
+def _extract_label_val(raw_html: str, label: str) -> str:
+    m = re.search(
+        rf'<b>\s*{re.escape(label)}\s*:?\s*</b>\s*([^<\r\n]+)',
+        raw_html,
+        re.I,
+    )
+    return html_lib.unescape(m.group(1)).strip() if m else ''
+
+
+def _parse_wawy_notify_meta(notify_html: str) -> dict[str, Any]:
+    """Parse Total Count, Total Credit, Wawy balance, and pagination total pages."""
+    count_m = re.search(
+        r"Total\s*Count\s*:\s*<span[^>]*>\s*<b>\s*(\d+)\s*</b>",
+        notify_html,
+        re.I,
+    )
+    credit_m = re.search(
+        r"Total\s*Credit\s*:\s*<span[^>]*>\s*<b>\s*(\d+)\s*</b>",
+        notify_html,
+        re.I,
+    )
+    bal_m = re.search(
+        r"Your\s+Whatsapp\s+Official\s+Balance\s+is\s*([^\r\n<]+)",
+        notify_html,
+        re.I,
+    )
+    page_nums = [
+        int(n) for n in re.findall(r"pagination_all\(\s*(\d+)\s*,\s*'wa_notify_dlr'", notify_html, re.I)
+    ]
+    total_count = int(count_m.group(1)) if count_m else 0
+    total_credit = int(credit_m.group(1)) if credit_m else total_count
+    wawy_pages = max(page_nums) if page_nums else (1 if total_count > 0 else 0)
+    if total_count > 0 and wawy_pages < ((total_count + 9) // 10):
+        wawy_pages = max(wawy_pages, (total_count + 9) // 10)
+    return {
+        'total_count': total_count,
+        'total_credit': total_credit,
+        'wawy_balance': bal_m.group(1).strip() if bal_m else '',
+        'wawy_total_pages': wawy_pages,
+    }
+
+
+def _parse_wawy_notify_rows(notify_html: str) -> list[dict[str, Any]]:
+    """Parse Wawy Notification Report table (`wa_notify_dlr_l.php`)."""
+    if 'no result found' in notify_html.lower():
+        return []
+
+    tbody_match = re.search(r'<tbody\b[^>]*>([\s\S]*)', notify_html, re.I)
+    tbody_html = tbody_match.group(1) if tbody_match else notify_html
+    tbody_html = re.split(r'</tbody>|</table>', tbody_html, flags=re.I)[0]
+
+    rows: list[dict[str, Any]] = []
+    for chunk in re.split(r'<tr\b[^>]*>', tbody_html, flags=re.I):
+        if '<td' not in chunk.lower():
+            continue
+        tds = re.findall(r'<td\b[^>]*>([\s\S]*?)</td>', chunk, flags=re.I)
+        if len(tds) < 5:
+            continue
+
+        try:
+            msg_count = int(_strip_tags(tds[0]) or 1)
+        except ValueError:
+            msg_count = 1
+
+        rate_raw = _strip_tags(tds[1]) or '0'
+        try:
+            rate_usd = float(rate_raw)
+        except ValueError:
+            rate_usd = 0.0
+
+        msg_td = tds[2]
+        doc_match = re.search(
+            r"<a\b[^>]*href=['\"]([^'\"]+)['\"][^>]*>\s*View\s*Document\s*</a>",
+            msg_td,
+            re.I,
+        )
+        document_url = html_lib.unescape(doc_match.group(1)).strip() if doc_match else ''
+
+        template_name = _extract_label_val(msg_td, 'Template Name')
+        category_type = _extract_label_val(msg_td, 'Type')
+        sent_type = _extract_label_val(msg_td, 'Sent Type')
+        message_type = _extract_label_val(msg_td, 'Message Type')
+        track_id = _extract_label_val(msg_td, 'Track Id')
+        sender_id = _extract_label_val(msg_td, 'SenderID')
+
+        body_html = re.split(r'<b>\s*Template\s+Name', msg_td, maxsplit=1, flags=re.I)[0]
+        body_html = re.sub(
+            r"<a\b[^>]*>\s*View\s*Document\s*</a>",
+            '',
+            body_html,
+            flags=re.I,
+        )
+        message_body = _strip_tags(body_html, preserve_breaks=True)
+
+        time_parts = [p.strip() for p in _strip_tags(tds[3], preserve_breaks=True).splitlines() if p.strip()]
+        sent_at = time_parts[0] if time_parts else ''
+        submit_status = time_parts[1] if len(time_parts) > 1 else 'Submitted'
+
+        epoch_m = re.search(r"time=(\d+)", tds[4], re.I)
+        time_epoch = epoch_m.group(1) if epoch_m else ''
+
+        rows.append({
+            'count': msg_count,
+            'rate_usd': rate_usd,
+            'rate_usd_display': rate_raw,
+            'message': message_body,
+            'document_url': document_url,
+            'template_name': template_name,
+            'category_type': category_type,
+            'sent_type': sent_type,
+            'message_type': message_type,
+            'track_id': track_id,
+            'sender_id': sender_id,
+            'sent_at': sent_at,
+            'submit_status': submit_status,
+            'time_epoch': time_epoch,
+        })
+    return rows
+
+
+def fetch_wawy_notification_report(
+    setting,
+    from_date: date,
+    to_date: date,
+    page: int = 1,
+    wawy_pages_per_view: int = 2,
+    scan_max_wawy_pages: int | None = None,
+) -> dict[str, Any]:
+    """Fetch WhatsApp Notification Report (`wa_notify_dlr_l.php`) rows & summary from Wawy."""
+    if not setting:
+        raise WawyClientError('WhatsApp settings are not configured.')
+
+    opener, base_url, _ = _create_wawy_opener(setting, timeout=20)
+    from_str = f'{from_date.strftime("%d %B %Y")} 12:01 AM'
+    to_str = f'{to_date.strftime("%d %B %Y")} 11:59 PM'
+
+    def _fetch_wawy_page(w_page: int) -> str:
+        payload = {
+            'from_date': from_str,
+            'to_date': to_str,
+            'from_link': 'filter',
+        }
+        if w_page > 1:
+            payload['page'] = str(w_page)
+        encoded = urllib.parse.urlencode(payload).encode('utf-8')
+        try:
+            return opener.open(
+                f'{base_url}/processes/linkcheck/wa_notify_dlr_l.php',
+                data=encoded,
+                timeout=25,
+            ).read().decode('utf-8', errors='ignore')
+        except (urllib.error.URLError, TimeoutError, OSError) as exc:
+            raise WawyClientError(f'Failed to load Wawy notification report: {exc}') from exc
+
+    all_rows: list[dict[str, Any]] = []
+    meta: dict[str, Any] = {
+        'total_count': 0,
+        'total_credit': 0,
+        'wawy_balance': '',
+        'wawy_total_pages': 0,
+    }
+
+    if scan_max_wawy_pages:
+        first_html = _fetch_wawy_page(1)
+        meta = _parse_wawy_notify_meta(first_html)
+        all_rows.extend(_parse_wawy_notify_rows(first_html))
+        limit = min(meta['wawy_total_pages'] or 1, scan_max_wawy_pages)
+        for wp in range(2, limit + 1):
+            all_rows.extend(_parse_wawy_notify_rows(_fetch_wawy_page(wp)))
+        total_web_pages = 1
+    else:
+        page = max(1, page)
+        start_wp = ((page - 1) * wawy_pages_per_view) + 1
+        first_html = _fetch_wawy_page(start_wp)
+        meta = _parse_wawy_notify_meta(first_html)
+        all_rows.extend(_parse_wawy_notify_rows(first_html))
+
+        max_wp = meta['wawy_total_pages'] or 1
+        for offset in range(1, wawy_pages_per_view):
+            wp = start_wp + offset
+            if wp > max_wp:
+                break
+            all_rows.extend(_parse_wawy_notify_rows(_fetch_wawy_page(wp)))
+
+        total_web_pages = max(1, (max_wp + wawy_pages_per_view - 1) // wawy_pages_per_view)
+
+    cutoff_60d = timezone.localdate() - timedelta(days=60)
+    exceeds_60_days = from_date < cutoff_60d
+
+    return {
+        'rows': all_rows,
+        'summary': {
+            'total_count': meta['total_count'],
+            'total_credit': meta['total_credit'],
+            'wawy_balance': meta['wawy_balance'],
+            'wawy_total_pages': meta['wawy_total_pages'],
+            'total_web_pages': total_web_pages,
+            'loaded_rows': len(all_rows),
+            'loaded_cost_usd': round(sum(r['rate_usd'] for r in all_rows), 4),
+            'exceeds_60_days': exceeds_60_days,
+        },
+    }
+
+
+def fetch_wawy_notification_dlr(
+    setting,
+    track_id: str,
+    time_epoch: str,
+    from_date: date,
+    to_date: date,
+) -> dict[str, Any]:
+    """Fetch per-recipient delivery status (`wadisplaydlr_l.php`) for a Wawy notification track_id."""
+    if not setting:
+        raise WawyClientError('WhatsApp settings are not configured.')
+
+    opener, base_url, _ = _create_wawy_opener(setting, timeout=15)
+    from_str = f'{from_date.strftime("%d %B %Y")} 12:01 AM'
+    to_str = f'{to_date.strftime("%d %B %Y")} 11:59 PM'
+    post_data = urllib.parse.urlencode({
+        'time': str(time_epoch or ''),
+        'from_date': from_str,
+        'to_date': to_str,
+        'from_link': 'filter',
+        'page_sent': '',
+        'track_id': str(track_id or ''),
+    }).encode('utf-8')
+
+    try:
+        dlr_html = opener.open(
+            f'{base_url}/processes/linkcheck/wadisplaydlr_l.php',
+            data=post_data,
+            timeout=20,
+        ).read().decode('utf-8', errors='ignore')
+    except (urllib.error.URLError, TimeoutError, OSError) as exc:
+        raise WawyClientError(f'Failed to load delivery details: {exc}') from exc
+
+    delivered_m = re.search(r'Delivered/Read\s*</b>\s*:\s*(\d+)', dlr_html, re.I)
+    delivered_read_count = int(delivered_m.group(1)) if delivered_m else 0
+
+    recipients: list[dict[str, str]] = []
+    tbody_match = re.search(r'<tbody\b[^>]*>([\s\S]*)', dlr_html, re.I)
+    if tbody_match:
+        tbody_html = re.split(r'</tbody>|</table>', tbody_match.group(1), flags=re.I)[0]
+        for chunk in re.split(r'<tr\b[^>]*>', tbody_html, flags=re.I):
+            tds = re.findall(r'<td\b[^>]*>([\s\S]*?)</td>', chunk, flags=re.I)
+            if len(tds) >= 2:
+                recipients.append({
+                    'number': _strip_tags(tds[0]),
+                    'status': _strip_tags(tds[1]),
+                    'button_value': _strip_tags(tds[2]) if len(tds) > 2 else 'NA',
+                    'reason': _strip_tags(tds[3]) if len(tds) > 3 else '',
+                })
+
+    return {
+        'success': True,
+        'track_id': track_id,
+        'delivered_read_count': delivered_read_count,
+        'recipients': recipients,
+    }
