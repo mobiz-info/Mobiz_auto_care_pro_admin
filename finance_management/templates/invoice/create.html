@@ -4563,6 +4563,15 @@
             }
         });
 
+        // Read active tax percentage upfront so Bill Summary stock lines can include exclusive tax
+        let totalTaxPercent = 0;
+        const isTaxApplied = document.getElementById('apply_tax_checkbox')?.checked;
+        if (isTaxApplied) {
+            document.querySelectorAll('.tax-checkbox:checked').forEach(cb => {
+                totalTaxPercent += parseFloat(cb.getAttribute('data-percent')) || 0;
+            });
+        }
+
         // 2. Process Spare Parts
         let subtotalTrading = 0;
         let tradingDiscount = 0;
@@ -4595,6 +4604,11 @@
                     }
                 }
 
+                const exclLineTax = (!isOp && taxMode === 'exclusive' && isTaxApplied && totalTaxPercent > 0)
+                    ? (Math.max(0, tLineGross - disc) * (totalTaxPercent / 100))
+                    : 0;
+                const tSummaryAmount = tLineGross + exclLineTax;
+
                 const modeTag = isOp
                     ? '<em style="color:#64748b;">(Operational)</em>'
                     : (taxMode === 'none'
@@ -4606,7 +4620,7 @@
                 itemDiv.className = 'summary-line';
                 itemDiv.innerHTML = `
                     <span>${tName} (x${qty}) ${modeTag}</span>
-                    <span>${CURRENCY}${tLineGross.toFixed(2)}</span>
+                    <span>${CURRENCY}${tSummaryAmount.toFixed(2)}</span>
                 `;
                 summaryItemsList.appendChild(itemDiv);
             }
@@ -4667,16 +4681,8 @@
 
         // Taxes breakdown
         let totalTaxAmount = 0;
-        let totalTaxPercent = 0;
         const taxesContainer = document.getElementById('summary_taxes_container');
         taxesContainer.innerHTML = '';
-
-        const isTaxApplied = document.getElementById('apply_tax_checkbox')?.checked;
-        if (isTaxApplied) {
-            document.querySelectorAll('.tax-checkbox:checked').forEach(cb => {
-                totalTaxPercent += parseFloat(cb.getAttribute('data-percent')) || 0;
-            });
-        }
 
         let taxableSubtotal = grossSubtotal;
         let discountDisplay = totalDiscount;
