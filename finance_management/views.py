@@ -345,7 +345,7 @@ def collect_payment(request, invoice_id):
 
 
 def api_list_invoices(request):
-    """Mobile API: list invoices with optional date filters."""
+    """Mobile API: list invoices with optional date filters, full prefetching, and safe pagination."""
     if request.method != 'GET':
         return JsonResponse({'success': False, 'message': 'Only GET allowed'}, status=405)
 
@@ -354,31 +354,57 @@ def api_list_invoices(request):
         return JsonResponse({'success': False, 'message': 'Unauthorized'}, status=401)
 
     invoices = Invoice.objects.filter(is_deleted=False).select_related(
-        'customer', 'vehicle', 'vehicle__vehicle_type_model', 'branch'
-    ).prefetch_related('items', 'items__service_detail', 'reminder_plans').order_by('-date', '-auto_id')
+        'customer',
+        'customer__customer_type',
+        'vehicle',
+        'vehicle__make',
+        'vehicle__brand_model',
+        'vehicle__vehicle_type',
+        'vehicle__vehicle_type_model',
+        'vehicle__vehicle_type_model__vehicle_type',
+        'vehicle__color',
+        'vehicle__emission_standard',
+        'branch',
+        'branch__company',
+        'branch__invoice_customisation',
+    ).prefetch_related(
+        'items',
+        'items__service',
+        'items__extra',
+        'items__stock_item',
+        'items__service_detail',
+        'reminder_plans',
+        'assigned_staffs',
+        'credit_notes',
+        'receipts',
+    ).order_by('-date', '-auto_id')
 
     role = user.profile.role.name if user.profile.role else None
+    company_obj_for_extras = user.profile.company if hasattr(user, 'profile') and user.profile else None
     if role == 'BRANCH_ADMIN' and hasattr(user, 'managed_branch'):
         invoices = invoices.filter(branch=user.managed_branch)
-    elif role == 'COMPANY_ADMIN' and user.profile.company:
-        invoices = invoices.filter(branch__company=user.profile.company)
+        if not company_obj_for_extras and user.managed_branch:
+            company_obj_for_extras = user.managed_branch.company
+    elif role == 'COMPANY_ADMIN' and company_obj_for_extras:
+        invoices = invoices.filter(branch__company=company_obj_for_extras)
 
     invoice_id = request.GET.get('invoice_id') or request.GET.get('id')
+    from_date = request.GET.get('from_date')
+    to_date = request.GET.get('to_date')
+    payment_mode = request.GET.get('payment_mode')
+    search = request.GET.get('search')
+
     if invoice_id:
         invoices = invoices.filter(id=invoice_id)
     else:
-        from_date = request.GET.get('from_date')
-        to_date = request.GET.get('to_date')
         if from_date:
             invoices = invoices.filter(date__gte=from_date)
         if to_date:
             invoices = invoices.filter(date__lte=to_date)
 
-    payment_mode = request.GET.get('payment_mode')
     if payment_mode:
         invoices = invoices.filter(receipts__payment_mode=payment_mode).distinct()
 
-    search = request.GET.get('search')
     if search:
         search = search.strip()
         invoices = invoices.filter(
@@ -389,36 +415,66 @@ def api_list_invoices(request):
             Q(vehicle__vehicle_type_model__name__icontains=search)
         )
 
+    # Apply safe default limit/pagination when listing (prevents full-table scan across 10,000+ rows)
+    total_count = None
+    has_more = False
+    if not invoice_id:
+        default_limit = 500 if (from_date or to_date or search) else 100
+        try:
+            limit_val = int(request.GET.get('limit') or default_limit)
+        except (TypeError, ValueError):
+            limit_val = default_limit
+        limit_val = max(1, min(limit_val, 500))
+        try:
+            page_val = max(1, int(request.GET.get('page') or 1))
+        except (TypeError, ValueError):
+            page_val = 1
+        offset_val = (page_val - 1) * limit_val
+        total_count = invoices.count()
+        invoices = list(invoices[offset_val:offset_val + limit_val])
+        has_more = (offset_val + len(invoices)) < total_count
+    else:
+        invoices = list(invoices)
+        total_count = len(invoices)
+
+    # Pre-fetch Extras once for fallback matching (avoids N+1 Extra queries per InvoiceItem)
+    from client_management.models import Extra
+    extra_qs = Extra.objects.filter(is_deleted=False)
+    if company_obj_for_extras:
+        extra_qs = extra_qs.filter(Q(company=company_obj_for_extras) | Q(company__isnull=True))
+    extra_name_map = {}
+    for ex in extra_qs.only('id', 'name', 'company_id'):
+        key = (ex.company_id, (ex.name or '').strip().lower())
+        extra_name_map.setdefault(key, str(ex.id))
+        extra_name_map.setdefault((None, (ex.name or '').strip().lower()), str(ex.id))
+
+    receipt_choices_dict = dict(Receipt.PAYMENT_CHOICES)
+
     results = []
     for inv in invoices:
         services_data = []
         extras_data = []
+        inv_company_id = inv.branch.company_id if inv.branch else None
         for item in inv.items.all():
-            if item.stock_item:
+            if item.stock_item_id:
                 continue
             is_ext = False
             ext_id = None
-            if hasattr(item, 'extra') and item.extra:
+            if getattr(item, 'extra_id', None):
                 is_ext = True
-                ext_id = str(item.extra.id)
-            elif not item.service and not item.stock_item and item.service_name:
-                from client_management.models import Extra
-                from django.db.models import Q
-                clean_name = item.service_name.strip()
-                base_name = clean_name.split('(')[0].strip()
-                company_obj = inv.branch.company if inv.branch else None
-                extra_match = Extra.objects.filter(
-                    Q(company=company_obj) | Q(company__isnull=True),
-                    name__iexact=base_name,
-                    is_deleted=False
-                ).first()
-                if extra_match:
+                ext_id = str(item.extra_id)
+            elif not item.service_id and not item.stock_item_id and item.service_name:
+                base_name_lower = item.service_name.strip().split('(')[0].strip().lower()
+                ext_id = (
+                    extra_name_map.get((inv_company_id, base_name_lower))
+                    or extra_name_map.get((None, base_name_lower))
+                )
+                if ext_id:
                     is_ext = True
-                    ext_id = str(extra_match.id)
 
             s_item = {
-                'id': ext_id if is_ext else (str(item.service.id) if item.service else str(item.id)),
-                'service_id': str(item.service.id) if item.service else None,
+                'id': ext_id if is_ext else (str(item.service_id) if item.service_id else str(item.id)),
+                'service_id': str(item.service_id) if item.service_id else None,
                 'extra_id': ext_id,
                 'is_extra': is_ext,
                 'name': item.service_name,
@@ -474,6 +530,25 @@ def api_list_invoices(request):
         except Exception:
             pass
 
+        active_cns = sorted(
+            [cn for cn in inv.credit_notes.all() if not cn.is_deleted],
+            key=lambda x: x.date_added,
+            reverse=True,
+        )
+        active_receipts = sorted(
+            [r for r in inv.receipts.all() if not r.is_deleted],
+            key=lambda x: x.date_added,
+            reverse=True,
+        )
+        if active_receipts:
+            pm = active_receipts[0].payment_mode
+            payment_mode_label = receipt_choices_dict.get(pm, pm.replace('_', ' ').title())
+        else:
+            payment_mode_label = 'Credit' if inv.invoice_type == 'creditinvoice' else 'Cash'
+
+        cust_obj = getattr(inv, 'branch', None)
+        branch_cust = getattr(cust_obj, 'invoice_customisation', None) if cust_obj else None
+
         results.append({
             'id': str(inv.id),
             'invoice_number': inv.invoice_number,
@@ -492,7 +567,7 @@ def api_list_invoices(request):
                     'total': str(cn.total),
                     'reason': cn.reason or '',
                 }
-                for cn in inv.credit_notes.filter(is_deleted=False).order_by('-date_added')
+                for cn in active_cns
             ],
             'invoice_type': inv.invoice_type,
             'remarks': inv.remarks or '',
@@ -528,13 +603,7 @@ def api_list_invoices(request):
             'branch_email': (inv.branch.email or '') if inv.branch else '',
             'branch_gst': inv.branch.gst_number if inv.branch and hasattr(inv.branch, 'gst_number') else '',
             'company_trn': (inv.branch.gst_number if inv.branch and inv.branch.gst_number else (inv.branch.company.gst_number or inv.branch.company.tin_pan_no if inv.branch and inv.branch.company else '')) or '',
-            'payment_mode': (
-                dict(Receipt.PAYMENT_CHOICES).get(
-                    inv.receipts.filter(is_deleted=False).order_by('-date_added').first().payment_mode,
-                    inv.receipts.filter(is_deleted=False).order_by('-date_added').first().payment_mode.replace('_', ' ').title()
-                ) if inv.receipts.filter(is_deleted=False).exists()
-                else ('Credit' if inv.invoice_type == 'creditinvoice' else 'Cash')
-            ),
+            'payment_mode': payment_mode_label,
             'branch_logo': request.build_absolute_uri(inv.branch.logo.url) if inv.branch and inv.branch.logo else '',
             'supervisor_signature_url': request.build_absolute_uri(inv.supervisor_signature.url) if getattr(inv, 'supervisor_signature', None) else '',
             'customer_signature_url': request.build_absolute_uri(inv.customer_signature.url) if getattr(inv, 'customer_signature', None) else '',
@@ -550,7 +619,7 @@ def api_list_invoices(request):
             'extras': extras_data,
             'trading_items': [
                 {
-                    'id': str(item.stock_item.id),
+                    'id': str(item.stock_item_id),
                     'item_name': item.service_name,
                     'qty': float(item.qty) if item.qty else 1.0,
                     'rate': str(item.rate),
@@ -560,7 +629,7 @@ def api_list_invoices(request):
                     'tax_mode': (getattr(item, 'tax_mode', '') or ('exclusive' if getattr(item, 'apply_tax', False) else 'none')) if not item.is_operational else 'none',
                     'remarks': item.remarks or '',
                 }
-                for item in inv.items.all() if item.stock_item
+                for item in inv.items.all() if item.stock_item_id
             ],
             'assigned_staffs': [
                 {'id': str(st.id), 'name': st.name} for st in inv.assigned_staffs.all()
@@ -568,28 +637,33 @@ def api_list_invoices(request):
             'reminders': reminders_data,
             'custom_reminders': custom_reminders_data,
             'customisation': {
-                'non_tax_title': inv.branch.invoice_customisation.non_tax_title if inv.branch and hasattr(inv.branch, 'invoice_customisation') and inv.branch.invoice_customisation else 'PROFORMA INVOICE',
-                'show_vehicle_number': inv.branch.invoice_customisation.show_vehicle_number if inv.branch and hasattr(inv.branch, 'invoice_customisation') and inv.branch.invoice_customisation else True,
-                'show_vehicle_make': inv.branch.invoice_customisation.show_vehicle_make if inv.branch and hasattr(inv.branch, 'invoice_customisation') and inv.branch.invoice_customisation else True,
-                'show_vehicle_model': inv.branch.invoice_customisation.show_vehicle_model if inv.branch and hasattr(inv.branch, 'invoice_customisation') and inv.branch.invoice_customisation else True,
-                'show_vehicle_segment': inv.branch.invoice_customisation.show_vehicle_segment if inv.branch and hasattr(inv.branch, 'invoice_customisation') and inv.branch.invoice_customisation else True,
-                'show_vehicle_type': inv.branch.invoice_customisation.show_vehicle_type if inv.branch and hasattr(inv.branch, 'invoice_customisation') and inv.branch.invoice_customisation else True,
-                'show_vehicle_color': inv.branch.invoice_customisation.show_vehicle_color if inv.branch and hasattr(inv.branch, 'invoice_customisation') and inv.branch.invoice_customisation else True,
-                'show_vehicle_fuel_type': inv.branch.invoice_customisation.show_vehicle_fuel_type if inv.branch and hasattr(inv.branch, 'invoice_customisation') and inv.branch.invoice_customisation else True,
-                'show_vehicle_wheel_type': inv.branch.invoice_customisation.show_vehicle_wheel_type if inv.branch and hasattr(inv.branch, 'invoice_customisation') and inv.branch.invoice_customisation else True,
-                'show_vehicle_emission_std': inv.branch.invoice_customisation.show_vehicle_emission_std if inv.branch and hasattr(inv.branch, 'invoice_customisation') and inv.branch.invoice_customisation else True,
-                'show_vehicle_odometer': inv.branch.invoice_customisation.show_vehicle_odometer if inv.branch and hasattr(inv.branch, 'invoice_customisation') and inv.branch.invoice_customisation else True,
-                'google_review_url': (inv.branch.invoice_customisation.google_review_url or '') if inv.branch and hasattr(inv.branch, 'invoice_customisation') and inv.branch.invoice_customisation else '',
-                'pdf_header_name_mode': (inv.branch.invoice_customisation.pdf_header_name_mode or 'business_name') if inv.branch and hasattr(inv.branch, 'invoice_customisation') and inv.branch.invoice_customisation else 'business_name',
-                'pdf_footer_terms': (inv.branch.invoice_customisation.pdf_footer_terms or '') if inv.branch and hasattr(inv.branch, 'invoice_customisation') and inv.branch.invoice_customisation else '',
-                'pdf_footer_terms_arabic': (inv.branch.invoice_customisation.pdf_footer_terms_arabic or '') if inv.branch and hasattr(inv.branch, 'invoice_customisation') and inv.branch.invoice_customisation else '',
-                'enable_invoice_signatures': bool(inv.branch.invoice_customisation.enable_invoice_signatures) if inv.branch and hasattr(inv.branch, 'invoice_customisation') and inv.branch.invoice_customisation else False,
-                'enable_custom_final_total': bool(inv.branch.invoice_customisation.enable_custom_final_total) if inv.branch and hasattr(inv.branch, 'invoice_customisation') and inv.branch.invoice_customisation else False,
+                'non_tax_title': branch_cust.non_tax_title if branch_cust else 'PROFORMA INVOICE',
+                'show_vehicle_number': branch_cust.show_vehicle_number if branch_cust else True,
+                'show_vehicle_make': branch_cust.show_vehicle_make if branch_cust else True,
+                'show_vehicle_model': branch_cust.show_vehicle_model if branch_cust else True,
+                'show_vehicle_segment': branch_cust.show_vehicle_segment if branch_cust else True,
+                'show_vehicle_type': branch_cust.show_vehicle_type if branch_cust else True,
+                'show_vehicle_color': branch_cust.show_vehicle_color if branch_cust else True,
+                'show_vehicle_fuel_type': branch_cust.show_vehicle_fuel_type if branch_cust else True,
+                'show_vehicle_wheel_type': branch_cust.show_vehicle_wheel_type if branch_cust else True,
+                'show_vehicle_emission_std': branch_cust.show_vehicle_emission_std if branch_cust else True,
+                'show_vehicle_odometer': branch_cust.show_vehicle_odometer if branch_cust else True,
+                'google_review_url': (branch_cust.google_review_url or '') if branch_cust else '',
+                'pdf_header_name_mode': (branch_cust.pdf_header_name_mode or 'business_name') if branch_cust else 'business_name',
+                'pdf_footer_terms': (branch_cust.pdf_footer_terms or '') if branch_cust else '',
+                'pdf_footer_terms_arabic': (branch_cust.pdf_footer_terms_arabic or '') if branch_cust else '',
+                'enable_invoice_signatures': bool(branch_cust.enable_invoice_signatures) if branch_cust else False,
+                'enable_custom_final_total': bool(branch_cust.enable_custom_final_total) if branch_cust else False,
                 'is_tax_inclusive': bool(inv.branch.company.is_tax_inclusive) if inv.branch and inv.branch.company else False,
             },
         })
 
-    return JsonResponse({'success': True, 'invoices': results})
+    return JsonResponse({
+        'success': True,
+        'invoices': results,
+        'total_count': total_count,
+        'has_more': has_more,
+    })
 
 @login_required
 def sales_report(request):
@@ -3607,7 +3681,7 @@ def invoice_create(request):
     if not company and managed_branch:
         company = managed_branch.company
 
-    branches_qs = Branch.objects.filter(is_deleted=False)
+    branches_qs = Branch.objects.filter(is_deleted=False).select_related('invoice_customisation', 'company')
     if role == 'COMPANY_ADMIN' and company:
         branches_qs = branches_qs.filter(company=company).order_by('name')
     elif role == 'BRANCH_ADMIN' and managed_branch:
@@ -3666,8 +3740,8 @@ def invoice_create(request):
         scheme_qs = scheme_qs.filter(company=managed_branch.company)
         staff_qs = staff_qs.filter(branch=managed_branch)
 
-    oil_products = OilProduct.objects.filter(is_deleted=False).order_by('name')
-    oil_filters = OilFilter.objects.filter(is_deleted=False).order_by('name')
+    oil_products = OilProduct.objects.filter(is_deleted=False).select_related('oil_brand', 'oil_grade').order_by('name')
+    oil_filters = OilFilter.objects.filter(is_deleted=False).select_related('oil_filter_brand').order_by('name')
     tyre_brands = TyreBrand.objects.filter(is_deleted=False).order_by('brand')
     tyres = Tyre.objects.filter(is_deleted=False).select_related('tyre_brand').order_by('name')
 
@@ -3981,7 +4055,12 @@ def invoice_create(request):
         'vehicle_models': vehicle_models,
         'invoice_vehicle_types': invoice_vehicle_types.order_by('name'),
         'invoice_vehicle_models': invoice_vehicle_models.order_by('name'),
-        'invoice_vehicle_makes': VehicleMake.objects.filter(is_active=True, is_deleted=False).order_by('name'),
+        'invoice_vehicle_makes': VehicleMake.objects.filter(is_active=True, is_deleted=False).prefetch_related(
+            __import__('django.db.models', fromlist=['Prefetch']).Prefetch(
+                'models',
+                queryset=VehicleBrandModel.objects.filter(is_active=True, is_deleted=False),
+            )
+        ).order_by('name'),
         'invoice_vehicle_brands': VehicleBrandModel.objects.filter(is_active=True, is_deleted=False).select_related('make', 'vehicle_type_model').order_by('name'),
         'invoice_vehicle_colors': VehicleColor.objects.filter(is_deleted=False).order_by('name'),
         'invoice_emission_standards': EmissionStandard.objects.filter(is_deleted=False).order_by('name'),

@@ -73,8 +73,21 @@ class DashboardView(LoginRequiredMixin, TemplateView):
             today = timezone.now().date()
             three_days_ago = today - timedelta(days=3)
 
-            all_clients = Client.objects.filter(is_deleted=False)
-            total_companies = all_clients.count()
+            all_clients = list(Client.objects.filter(is_deleted=False))
+            total_companies = len(all_clients)
+
+            last_app_map = {
+                row['company_id']: row['m']
+                for row in UserProfile.objects.filter(
+                    company__isnull=False, last_app_open__isnull=False
+                ).values('company_id').annotate(m=Max('last_app_open'))
+            }
+            last_inv_map = {
+                row['branch__company_id']: row['m']
+                for row in Invoice.objects.filter(
+                    branch__company__isnull=False, is_deleted=False
+                ).values('branch__company_id').annotate(m=Max('date'))
+            }
 
             active_clients_count = 0
             inactive_clients_count = 0
@@ -82,16 +95,11 @@ class DashboardView(LoginRequiredMixin, TemplateView):
 
             for client in all_clients:
                 # 1. Last app open among all users in this company
-                last_app = UserProfile.objects.filter(
-                    company=client, last_app_open__isnull=False
-                ).aggregate(m=Max('last_app_open'))['m']
-
+                last_app = last_app_map.get(client.id)
                 last_app_date = last_app.date() if last_app else None
 
                 # 2. Last invoice created by any branch in this company
-                last_inv_date = Invoice.objects.filter(
-                    branch__company=client, is_deleted=False
-                ).aggregate(m=Max('date'))['m']
+                last_inv_date = last_inv_map.get(client.id)
 
                 # 3. Created date
                 created_date = client.date_added.date() if hasattr(client, 'date_added') and client.date_added else None
@@ -127,15 +135,19 @@ class DashboardView(LoginRequiredMixin, TemplateView):
             total_vehicles = CustomerVehicle.objects.filter(is_deleted=False).count()
 
             # Financial & Invoicing metrics
-            inv_qs = Invoice.objects.filter(is_deleted=False)
-            total_invoices = inv_qs.count()
-            total_revenue_sum = inv_qs.aggregate(s=Sum('total'))['s'] or 0.0
+            inv_agg = Invoice.objects.filter(is_deleted=False).aggregate(c=Count('id'), s=Sum('total'))
+            total_invoices = inv_agg['c'] or 0
+            total_revenue_sum = inv_agg['s'] or 0.0
 
             sub_qs = Subscription.objects.filter(is_deleted=False)
-            sub_revenue_sum = sub_qs.aggregate(s=Sum('usage_fee'))['s'] or 0.0
-
-            active_subs_count = sub_qs.filter(end_date__gte=today).count()
-            expiring_subs_count = sub_qs.filter(end_date__gte=today, end_date__lte=today + timedelta(days=30)).count()
+            sub_agg = sub_qs.aggregate(
+                s=Sum('usage_fee'),
+                active=Count('id', filter=Q(end_date__gte=today)),
+                expiring=Count('id', filter=Q(end_date__gte=today, end_date__lte=today + timedelta(days=30))),
+            )
+            sub_revenue_sum = sub_agg['s'] or 0.0
+            active_subs_count = sub_agg['active'] or 0
+            expiring_subs_count = sub_agg['expiring'] or 0
 
             context['stats'] = [
                 {'label': 'Active Clients (<= 3 Days)', 'value': active_clients_count, 'icon': 'ph-fill ph-check-circle', 'color': '#10b981', 'subtext': 'Used in last 3 days'},

@@ -856,75 +856,80 @@ def api_get_services(request):
         ).values_list('service_id', flat=True)
 
         # Filter to only services belonging to enabled categories
-        individual_services = ServiceModel.objects.filter(
-            id__in=enabled_service_ids,
-            is_active=True,
-            is_deleted=False,
-            service_type__slug__in=enabled_category_slugs,
-        ).select_related('service_type').order_by('service_type__name', 'name')
+        individual_services = list(
+            ServiceModel.objects.filter(
+                id__in=enabled_service_ids,
+                is_active=True,
+                is_deleted=False,
+                service_type__slug__in=enabled_category_slugs,
+            ).select_related('service_type').order_by('service_type__name', 'name')
+        )
+        svc_ids = [s.id for s in individual_services]
 
         from service_management.models import SmokeTestPrice
+        direct_price_map = {}
+        model_price_map = {}
+        smoke_exact_price = 0.0
+        smoke_fuel_price = 0.0
+
+        if svc_ids:
+            if vehicle is None:
+                for sid, p in ServiceVehicleTypePrice.objects.filter(
+                    branch=branch,
+                    service_id__in=svc_ids,
+                    is_active=True,
+                    is_deleted=False,
+                ).order_by('service_id', 'price').values_list('service_id', 'price'):
+                    if sid not in direct_price_map:
+                        direct_price_map[sid] = float(p)
+            else:
+                for sid, p in ServiceVehicleTypePrice.objects.filter(
+                    branch=branch,
+                    service_id__in=svc_ids,
+                    vehicle_model=vehicle.vehicle_type_model,
+                    is_active=True,
+                    is_deleted=False,
+                ).values_list('service_id', 'price'):
+                    model_price_map[sid] = float(p)
+
+                has_smoke_svc = any(
+                    (s.service_type and s.service_type.slug == 'smoke_test')
+                    or 'smoke' in s.name.lower()
+                    or 'pollution' in s.name.lower()
+                    for s in individual_services
+                )
+                if has_smoke_svc and vehicle.vehicle_type_model:
+                    eff_emission = getattr(vehicle, 'emission_standard', None) or (
+                        vehicle.vehicle_type_model.emission_standard if vehicle.vehicle_type_model else None
+                    )
+                    v_fuel = getattr(vehicle, 'fuel_type', None)
+                    stp_rows = list(
+                        SmokeTestPrice.objects.filter(
+                            branch=branch,
+                            vehicle_model=vehicle.vehicle_type_model,
+                            is_active=True,
+                            is_deleted=False,
+                        ).select_related('emission_standard')
+                    )
+                    for stp in stp_rows:
+                        if eff_emission and stp.emission_standard_id == eff_emission.id and smoke_exact_price == 0.0:
+                            smoke_exact_price = float(stp.price)
+                        if v_fuel and stp.emission_standard and stp.emission_standard.fuel_type in [v_fuel, 'ALL']:
+                            smoke_fuel_price = max(smoke_fuel_price, float(stp.price))
+
         services_data = []
         for svc in individual_services:
             is_smoke = (svc.service_type and svc.service_type.slug == 'smoke_test') or 'smoke' in svc.name.lower() or 'pollution' in svc.name.lower()
             rate = 0.0
 
             if vehicle is None:
-                price_obj = ServiceVehicleTypePrice.objects.filter(
-                    branch=branch,
-                    service=svc,
-                    is_active=True,
-                    is_deleted=False,
-                ).order_by('price').first()
-                if price_obj:
-                    rate = float(price_obj.price)
+                rate = direct_price_map.get(svc.id, 0.0)
             elif is_smoke:
-                eff_emission = getattr(vehicle, 'emission_standard', None) or (vehicle.vehicle_type_model.emission_standard if vehicle.vehicle_type_model else None)
-                v_fuel = getattr(vehicle, 'fuel_type', None)
-
-                if vehicle.vehicle_type_model:
-                    stp = None
-                    if eff_emission:
-                        stp = SmokeTestPrice.objects.filter(
-                            branch=branch,
-                            vehicle_model=vehicle.vehicle_type_model,
-                            emission_standard=eff_emission,
-                            is_active=True,
-                            is_deleted=False,
-                        ).first()
-
-                    if not stp and v_fuel:
-                        stp = SmokeTestPrice.objects.filter(
-                            branch=branch,
-                            vehicle_model=vehicle.vehicle_type_model,
-                            emission_standard__fuel_type__in=[v_fuel, 'ALL'],
-                            is_active=True,
-                            is_deleted=False,
-                        ).order_by('-price').first()
-
-                    if stp:
-                        rate = float(stp.price)
-
+                rate = smoke_exact_price or smoke_fuel_price
                 if rate == 0.0:
-                    price_obj = ServiceVehicleTypePrice.objects.filter(
-                        branch=branch,
-                        service=svc,
-                        vehicle_model=vehicle.vehicle_type_model,
-                        is_active=True,
-                        is_deleted=False,
-                    ).first()
-                    if price_obj:
-                        rate = float(price_obj.price)
+                    rate = model_price_map.get(svc.id, 0.0)
             else:
-                price_obj = ServiceVehicleTypePrice.objects.filter(
-                    branch=branch,
-                    service=svc,
-                    vehicle_model=vehicle.vehicle_type_model,
-                    is_active=True,
-                    is_deleted=False,
-                ).first()
-                if price_obj:
-                    rate = float(price_obj.price)
+                rate = model_price_map.get(svc.id, 0.0)
 
             is_insurance = bool(svc.service_type and ('insurance' in (svc.service_type.slug or '').lower() or 'insurance' in (svc.service_type.name or '').lower())) or 'insurance' in svc.name.lower()
             if is_direct_sale or rate > 0 or is_smoke or is_insurance:
@@ -2651,9 +2656,55 @@ def api_vehicle_search(request):
 
 
 
+def _build_company_stock_items_payload(company):
+    """Build stock_items payload with effective selling rate for a company in 2 queries."""
+    from .models import Stock
+    from master.models import PurchaseInvoiceItem
+
+    stock_items_qs = (
+        Stock.objects.filter(company=company, is_deleted=False)
+        if company else Stock.objects.none()
+    )
+    stock_items_list = list(stock_items_qs.select_related('group', 'sub_group').order_by('item_name'))
+    latest_purchases = {}
+    if company and stock_items_list:
+        pi_items = PurchaseInvoiceItem.objects.filter(
+            stock_item__company=company, is_deleted=False
+        ).order_by('date_added').values_list('stock_item_id', 'rate')
+        for s_id, r in pi_items:
+            latest_purchases[s_id] = float(r or 0.0)
+
+    stock_items_data = []
+    for s in stock_items_list:
+        purchase_price = latest_purchases.get(s.id, 0.0) or float(getattr(s, 'purchase_rate', 0.0) or 0.0)
+        profit_margin = float(s.profit_margin_percent or 0.0)
+        calculated_rate = s.get_effective_selling_rate(purchase_price)
+        stock_items_data.append({
+            'id': str(s.id),
+            'item_name': s.item_name,
+            'brand': s.brand or '',
+            'group_id': str(s.group.id) if s.group else '',
+            'group_name': s.group.name if s.group else '',
+            'sub_group_id': str(s.sub_group.id) if s.sub_group else '',
+            'sub_group_name': s.sub_group.name if s.sub_group else '',
+            'unit': s.get_unit_display() if hasattr(s, 'get_unit_display') else (s.unit or ''),
+            'unit_name': s.unit or 'Pcs',
+            'quantity': float(s.quantity or 0.0),
+            'purchase_price': purchase_price,
+            'profit_margin_percent': profit_margin,
+            'is_trading': s.is_trading,
+            'is_operational': s.is_operational,
+            'product_code': s.product_code or '',
+            'part_number': s.part_number or '',
+            'alternate_part_number': s.alternate_part_number or '',
+            'rate': calculated_rate,
+        })
+    return stock_items_data
+
+
 @csrf_exempt
 def api_get_form_data(request):
-    """Returns customer types and vehicle hierarchy data for the add-customer form."""
+    """Returns customer types and vehicle hierarchy data for the add-customer form (or lightweight stock data for mode=invoice)."""
     if request.method != 'GET':
         return JsonResponse({'success': False, 'message': 'Only GET allowed'}, status=405)
 
@@ -2666,18 +2717,30 @@ def api_get_form_data(request):
     from master.models import VehicleTypeModel, VehicleType, VehicleColor, VehicleBrandModel, OilBrand, OilGrade
     from .models import CustomerType, Branch
 
-    customer_types = CustomerType.objects.filter(is_deleted=False).exclude(name__icontains='Workshop')
-
-    # --- Vehicle Types (branch-filtered) ---
+    # --- Branch resolution (shared by invoice & full form-data modes) ---
     role = user.profile.role.name if user.profile.role else None
     branch = None
     branch_id_param = request.GET.get('branch_id') or request.GET.get('branch')
     if branch_id_param:
-        branch = Branch.objects.filter(id=branch_id_param, is_deleted=False).first()
+        branch = Branch.objects.select_related('invoice_customisation').filter(id=branch_id_param, is_deleted=False).first()
     elif role == 'BRANCH_ADMIN' and hasattr(user, 'managed_branch'):
-        branch = user.managed_branch
+        branch = Branch.objects.select_related('invoice_customisation').filter(id=user.managed_branch.id).first()
     elif company:
-        branch = Branch.objects.filter(company=company, is_deleted=False).first()
+        branch = Branch.objects.select_related('invoice_customisation').filter(company=company, is_deleted=False).first()
+
+    mode = (request.GET.get('mode') or '').strip().lower()
+    if mode == 'invoice':
+        stock_items_data = _build_company_stock_items_payload(company)
+        branch_cust = getattr(branch, 'invoice_customisation', None) if branch else None
+        return JsonResponse({
+            'success': True,
+            'is_tax_inclusive': bool(getattr(company, 'is_tax_inclusive', False)) if company else False,
+            'stock_items': stock_items_data,
+            'allow_negative_stock': bool(getattr(branch_cust, 'allow_negative_stock', False)) if branch_cust else False,
+            'enable_custom_final_total': bool(getattr(branch_cust, 'enable_custom_final_total', False)) if branch_cust else False,
+        })
+
+    customer_types = CustomerType.objects.filter(is_deleted=False).exclude(name__icontains='Workshop')
 
     if branch and branch.enabled_vehicle_types.exists():
         vehicle_types_qs = branch.enabled_vehicle_types.filter(is_active=True, is_deleted=False).order_by('name')
@@ -2740,52 +2803,7 @@ def api_get_form_data(request):
             'smoke_test_validity_months': validity,
             'emission_standard_name': std_name,
         })
-    from .models import Stock
-    from master.models import PurchaseInvoiceItem
-
-    stock_items_qs = Stock.objects.filter(is_deleted=False)
-    if company:
-        stock_items_qs = stock_items_qs.filter(company=company)
-    else:
-        stock_items_qs = stock_items_qs.none()
-
-    stock_items_list = list(stock_items_qs.select_related('group', 'sub_group').order_by('item_name'))
-    
-    # Efficiently load latest purchase rates for stock items in a single query
-    latest_purchases = {}
-    if company and stock_items_list:
-        pi_items = PurchaseInvoiceItem.objects.filter(
-            stock_item__company=company, is_deleted=False
-        ).order_by('date_added').values_list('stock_item_id', 'rate')
-        for s_id, r in pi_items:
-            latest_purchases[s_id] = float(r or 0.0)
-
-    stock_items_data = []
-    for s in stock_items_list:
-        purchase_price = latest_purchases.get(s.id, 0.0) or float(getattr(s, 'purchase_rate', 0.0) or 0.0)
-        profit_margin = float(s.profit_margin_percent or 0.0)
-        calculated_rate = s.get_effective_selling_rate(purchase_price)
-
-        stock_items_data.append({
-            'id': str(s.id),
-            'item_name': s.item_name,
-            'brand': s.brand or '',
-            'group_id': str(s.group.id) if s.group else '',
-            'group_name': s.group.name if s.group else '',
-            'sub_group_id': str(s.sub_group.id) if s.sub_group else '',
-            'sub_group_name': s.sub_group.name if s.sub_group else '',
-            'unit': s.get_unit_display() if hasattr(s, 'get_unit_display') else (s.unit or ''),
-            'unit_name': s.unit or 'Pcs',
-            'quantity': float(s.quantity or 0.0),
-            'purchase_price': purchase_price,
-            'profit_margin_percent': profit_margin,
-            'is_trading': s.is_trading,
-            'is_operational': s.is_operational,
-            'product_code': s.product_code or '',
-            'part_number': s.part_number or '',
-            'alternate_part_number': s.alternate_part_number or '',
-            'rate': calculated_rate,
-        })
+    stock_items_data = _build_company_stock_items_payload(company)
 
     branches_qs = Branch.objects.filter(is_deleted=False)
     if company:
