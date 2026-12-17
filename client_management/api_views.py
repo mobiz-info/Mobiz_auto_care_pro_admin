@@ -1982,6 +1982,7 @@ def api_create_invoice(request):
                 t_net = (t_rate * t_qty) - t_disc
 
             t_remarks = (t.get('remarks') or t.get('remark') or '').strip()
+            t_apply_tax = False if is_op else bool(t.get('apply_tax', False))
 
             item = InvoiceItem.objects.create(
                 invoice=invoice,
@@ -1992,6 +1993,7 @@ def api_create_invoice(request):
                 discount=t_disc,
                 net_taxable_amount=t_net,
                 is_operational=is_op,
+                apply_tax=t_apply_tax,
                 remarks=t_remarks or None,
                 creator=user,
                 auto_id=get_auto_id(InvoiceItem)
@@ -2322,6 +2324,7 @@ def api_update_invoice(request):
                     t_net = (t_rate * t_qty) - t_disc
 
                 t_remarks = (t.get('remarks') or t.get('remark') or '').strip()
+                t_apply_tax = False if is_op else bool(t.get('apply_tax', False))
 
                 item = InvoiceItem.objects.create(
                     invoice=invoice,
@@ -2332,6 +2335,7 @@ def api_update_invoice(request):
                     discount=t_disc,
                     net_taxable_amount=t_net,
                     is_operational=is_op,
+                    apply_tax=t_apply_tax,
                     remarks=t_remarks or None,
                     creator=user,
                     auto_id=get_auto_id(InvoiceItem)

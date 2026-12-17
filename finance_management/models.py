@@ -60,6 +60,7 @@ class InvoiceItem(BaseModel):
     discount = models.DecimalField(max_digits=10, decimal_places=2, default=0.00)  # per-item scheme/manual discount
     net_taxable_amount = models.DecimalField(max_digits=12, decimal_places=2, default=0.00)
     is_operational = models.BooleanField(default=False, help_text="True if stock item was consumed operationally (0 rate)")
+    apply_tax = models.BooleanField(default=True, help_text="Whether invoice tax applies to this line item")
     remarks = models.TextField(blank=True, null=True)
 
     def __str__(self):
