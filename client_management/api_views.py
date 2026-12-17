@@ -1982,7 +1982,12 @@ def api_create_invoice(request):
                 t_net = (t_rate * t_qty) - t_disc
 
             t_remarks = (t.get('remarks') or t.get('remark') or '').strip()
-            t_apply_tax = False if is_op else bool(t.get('apply_tax', False))
+            t_tax_mode = (t.get('tax_mode') or '').strip().lower()
+            if t_tax_mode not in ('none', 'exclusive', 'inclusive'):
+                t_tax_mode = 'exclusive' if bool(t.get('apply_tax', False)) else 'none'
+            if is_op:
+                t_tax_mode = 'none'
+            t_apply_tax = t_tax_mode in ('exclusive', 'inclusive')
 
             item = InvoiceItem.objects.create(
                 invoice=invoice,
@@ -1994,6 +1999,7 @@ def api_create_invoice(request):
                 net_taxable_amount=t_net,
                 is_operational=is_op,
                 apply_tax=t_apply_tax,
+                tax_mode=t_tax_mode,
                 remarks=t_remarks or None,
                 creator=user,
                 auto_id=get_auto_id(InvoiceItem)
@@ -2324,7 +2330,12 @@ def api_update_invoice(request):
                     t_net = (t_rate * t_qty) - t_disc
 
                 t_remarks = (t.get('remarks') or t.get('remark') or '').strip()
-                t_apply_tax = False if is_op else bool(t.get('apply_tax', False))
+                t_tax_mode = (t.get('tax_mode') or '').strip().lower()
+                if t_tax_mode not in ('none', 'exclusive', 'inclusive'):
+                    t_tax_mode = 'exclusive' if bool(t.get('apply_tax', False)) else 'none'
+                if is_op:
+                    t_tax_mode = 'none'
+                t_apply_tax = t_tax_mode in ('exclusive', 'inclusive')
 
                 item = InvoiceItem.objects.create(
                     invoice=invoice,
@@ -2336,6 +2347,7 @@ def api_update_invoice(request):
                     net_taxable_amount=t_net,
                     is_operational=is_op,
                     apply_tax=t_apply_tax,
+                    tax_mode=t_tax_mode,
                     remarks=t_remarks or None,
                     creator=user,
                     auto_id=get_auto_id(InvoiceItem)

@@ -61,6 +61,12 @@ class InvoiceItem(BaseModel):
     net_taxable_amount = models.DecimalField(max_digits=12, decimal_places=2, default=0.00)
     is_operational = models.BooleanField(default=False, help_text="True if stock item was consumed operationally (0 rate)")
     apply_tax = models.BooleanField(default=True, help_text="Whether invoice tax applies to this line item")
+    tax_mode = models.CharField(
+        max_length=20,
+        choices=[('none', 'No Tax'), ('exclusive', 'Tax Exclusive'), ('inclusive', 'Tax Inclusive')],
+        default='none',
+        help_text="Per-item tax mode for stock items (none, exclusive, inclusive)",
+    )
     remarks = models.TextField(blank=True, null=True)
 
     def __str__(self):

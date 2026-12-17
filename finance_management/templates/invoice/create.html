@@ -3829,7 +3829,11 @@
         const preQty = prefill?.qty !== undefined ? prefill.qty : 1;
         const preDisc = prefill?.discount !== undefined ? parseFloat(prefill.discount).toFixed(2) : '0.00';
         const preOp = Boolean(prefill?.is_operational);
-        const preApplyTax = preOp ? false : Boolean(prefill?.apply_tax);
+        const preTaxMode = preOp
+            ? 'none'
+            : ((prefill?.tax_mode && ['none', 'exclusive', 'inclusive'].includes(prefill.tax_mode))
+                ? prefill.tax_mode
+                : (prefill?.apply_tax ? 'exclusive' : 'none'));
         const preRemark = prefill?.remarks || '';
         const matchedStock = preId ? stockItems.find(x => String(x.id) === String(preId)) : null;
         const stockLabel = matchedStock ? `Stock: ${matchedStock.stock} ${matchedStock.unit || ''}` : '';
@@ -3871,10 +3875,19 @@
                 <div class="form-group">
                     <label>Total (${CURRENCY})</label>
                     <input type="number" class="form-control trading-total" value="0.00" readonly aria-label="Spare item total">
+                    <small class="trading-tax-breakdown" style="display:none; font-size:0.74rem; color:#0369a1; font-weight:600; margin-top:4px;"></small>
                 </div>
                 <div class="form-group">
                     <label>Discount (${CURRENCY})</label>
                     <input type="number" step="0.01" class="form-control trading-discount" value="${preDisc}" oninput="calculateTradingLineTotal('${rowId}')">
+                </div>
+                <div class="form-group">
+                    <label>Tax</label>
+                    <select class="form-control trading-tax-mode" ${preOp ? 'disabled' : ''} onchange="calculateTradingLineTotal('${rowId}')">
+                        <option value="none" ${preTaxMode === 'none' ? 'selected' : ''}>No Tax</option>
+                        <option value="exclusive" ${preTaxMode === 'exclusive' ? 'selected' : ''}>Tax Exclusive</option>
+                        <option value="inclusive" ${preTaxMode === 'inclusive' ? 'selected' : ''}>Tax Inclusive</option>
+                    </select>
                 </div>
                 <div class="form-group" style="grid-column: span 2;">
                     <label>Remarks (Optional)</label>
@@ -3884,12 +3897,6 @@
                     <label style="display:flex; align-items:center; gap:6px; cursor:pointer; margin-top:20px; font-size:0.82rem;">
                         <input type="checkbox" class="trading-op-chk" ${preOp ? 'checked' : ''} onchange="calculateTradingLineTotal('${rowId}')">
                         <span>Operational (0 Rate)</span>
-                    </label>
-                </div>
-                <div class="form-group" style="justify-content:center;">
-                    <label style="display:flex; align-items:center; gap:6px; cursor:pointer; margin-top:20px; font-size:0.82rem;">
-                        <input type="checkbox" class="trading-tax-chk" ${preApplyTax ? 'checked' : ''} ${preOp ? 'disabled' : ''} onchange="calculateTradingLineTotal('${rowId}')">
-                        <span>Apply Tax</span>
                     </label>
                 </div>
             </div>
@@ -3985,24 +3992,54 @@
         calculateTradingLineTotal(activeStockTargetRowId);
     }
 
-    function calculateTradingLineTotal(rowId) {
-        const row = document.getElementById(rowId);
+    function updateTradingRowDisplay(row, activeTaxPct) {
         if (!row) return;
-
         const isOp = row.querySelector('.trading-op-chk')?.checked;
-        const taxChk = row.querySelector('.trading-tax-chk');
-        if (taxChk) {
+        const taxSel = row.querySelector('.trading-tax-mode');
+        if (taxSel) {
             if (isOp) {
-                taxChk.checked = false;
-                taxChk.disabled = true;
+                taxSel.value = 'none';
+                taxSel.disabled = true;
             } else {
-                taxChk.disabled = false;
+                taxSel.disabled = false;
             }
         }
+        const taxMode = isOp ? 'none' : (taxSel?.value || 'none');
         const rate = isOp ? 0 : (parseFloat(row.querySelector('.trading-rate')?.value) || 0);
         const qty = parseFloat(row.querySelector('.trading-qty')?.value) || 1;
         const discount = isOp ? 0 : (parseFloat(row.querySelector('.trading-discount')?.value) || 0);
+        const baseTotal = Math.max(0, (rate * qty) - discount);
 
+        let displayTotal = baseTotal;
+        let breakdownText = '';
+        if (!isOp && activeTaxPct > 0 && taxMode === 'exclusive') {
+            const taxAmt = baseTotal * (activeTaxPct / 100);
+            displayTotal = baseTotal + taxAmt;
+            breakdownText = `Before Tax: ${CURRENCY}${baseTotal.toFixed(2)} | Tax: ${CURRENCY}${taxAmt.toFixed(2)}`;
+        } else if (!isOp && activeTaxPct > 0 && taxMode === 'inclusive') {
+            const beforeTax = baseTotal / (1 + (activeTaxPct / 100));
+            const taxAmt = baseTotal - beforeTax;
+            displayTotal = baseTotal;
+            breakdownText = `Before Tax: ${CURRENCY}${beforeTax.toFixed(2)} | Tax: ${CURRENCY}${taxAmt.toFixed(2)}`;
+        }
+
+        const totalField = row.querySelector('.trading-total');
+        if (totalField) totalField.value = displayTotal.toFixed(2);
+        const bdEl = row.querySelector('.trading-tax-breakdown');
+        if (bdEl) {
+            if (breakdownText) {
+                bdEl.style.display = 'block';
+                bdEl.innerText = breakdownText;
+            } else {
+                bdEl.style.display = 'none';
+                bdEl.innerText = '';
+            }
+        }
+    }
+
+    function calculateTradingLineTotal(rowId) {
+        const row = document.getElementById(rowId);
+        if (!row) return;
         const isTaxApplied = Boolean(document.getElementById('apply_tax_checkbox')?.checked);
         let activeTaxPct = 0;
         if (isTaxApplied) {
@@ -4010,14 +4047,7 @@
                 activeTaxPct += parseFloat(cb.getAttribute('data-percent')) || 0;
             });
         }
-        const applyTax = !isOp && Boolean(taxChk?.checked);
-        const baseTotal = Math.max(0, (rate * qty) - discount);
-        const lineTotal = (applyTax && activeTaxPct > 0 && !isCompanyTaxInclusive)
-            ? baseTotal * (1 + (activeTaxPct / 100))
-            : baseTotal;
-        const totalField = row.querySelector('.trading-total');
-        if (totalField) totalField.value = lineTotal.toFixed(2);
-
+        updateTradingRowDisplay(row, activeTaxPct);
         calculateTotals();
     }
 
@@ -4385,24 +4415,26 @@
             servicesDiscount += item.discount;
         });
 
-        let taxableTradingGross = 0;
-        let taxableTradingDiscount = 0;
-        let nonTaxableTradingGross = 0;
-        let nonTaxableTradingDiscount = 0;
+        let exclTradingGross = 0, exclTradingDisc = 0;
+        let inclTradingGross = 0, inclTradingDisc = 0;
+        let noneTradingGross = 0, noneTradingDisc = 0;
         document.querySelectorAll('#trading_rows_container .service-row-card').forEach(row => {
             const itemId = row.querySelector('.trading-item-id')?.value || '';
             const isOp = row.querySelector('.trading-op-chk')?.checked;
-            const applyTax = !isOp && Boolean(row.querySelector('.trading-tax-chk')?.checked);
+            const taxMode = isOp ? 'none' : (row.querySelector('.trading-tax-mode')?.value || 'none');
             const rate = isOp ? 0 : (parseFloat(row.querySelector('.trading-rate')?.value) || 0);
             const qty = parseFloat(row.querySelector('.trading-qty')?.value) || 1;
             const disc = isOp ? 0 : (parseFloat(row.querySelector('.trading-discount')?.value) || 0);
             if (itemId && !isOp) {
-                if (applyTax) {
-                    taxableTradingGross += (rate * qty);
-                    taxableTradingDiscount += disc;
+                if (taxMode === 'exclusive') {
+                    exclTradingGross += (rate * qty);
+                    exclTradingDisc += disc;
+                } else if (taxMode === 'inclusive') {
+                    inclTradingGross += (rate * qty);
+                    inclTradingDisc += disc;
                 } else {
-                    nonTaxableTradingGross += (rate * qty);
-                    nonTaxableTradingDiscount += disc;
+                    noneTradingGross += (rate * qty);
+                    noneTradingDisc += disc;
                 }
             }
         });
@@ -4419,10 +4451,10 @@
             });
         }
 
-        const grossSubtotal = subtotalServices + taxableTradingGross + nonTaxableTradingGross + subtotalExtras;
-        const itemDiscounts = servicesDiscount + taxableTradingDiscount + nonTaxableTradingDiscount;
-        const taxableNetBeforeAddDisc = Math.max(0, (subtotalServices + subtotalExtras + taxableTradingGross) - (servicesDiscount + taxableTradingDiscount));
-        const nonTaxableNetBeforeAddDisc = Math.max(0, nonTaxableTradingGross - nonTaxableTradingDiscount);
+        const svcExtrasNet = Math.max(0, (subtotalServices + subtotalExtras) - servicesDiscount);
+        const exclNetBeforeAdd = (isCompanyTaxInclusive ? 0 : svcExtrasNet) + Math.max(0, exclTradingGross - exclTradingDisc);
+        const inclNetBeforeAdd = (isCompanyTaxInclusive ? svcExtrasNet : 0) + Math.max(0, inclTradingGross - inclTradingDisc);
+        const noneNetBeforeAdd = Math.max(0, noneTradingGross - noneTradingDisc);
         const isTaxApplied = Boolean(document.getElementById('apply_tax_checkbox')?.checked);
         let totalTaxPercent = 0;
         if (isTaxApplied) {
@@ -4430,7 +4462,7 @@
                 totalTaxPercent += parseFloat(cb.getAttribute('data-percent')) || 0;
             });
         }
-        return { grossSubtotal, itemDiscounts, taxableNetBeforeAddDisc, nonTaxableNetBeforeAddDisc, isTaxApplied, totalTaxPercent };
+        return { exclNetBeforeAdd, inclNetBeforeAdd, noneNetBeforeAdd, isTaxApplied, totalTaxPercent };
     }
 
     function onManualDiscountInput() {
@@ -4468,14 +4500,14 @@
             const targetTotal = parseFloat(raw);
             if (isNaN(targetTotal) || targetTotal < 0) return;
 
-            const { taxableNetBeforeAddDisc, nonTaxableNetBeforeAddDisc, isTaxApplied, totalTaxPercent } = getInvoiceBaseNumbers();
-            const allNet = taxableNetBeforeAddDisc + nonTaxableNetBeforeAddDisc;
+            const { exclNetBeforeAdd, inclNetBeforeAdd, noneNetBeforeAdd, isTaxApplied, totalTaxPercent } = getInvoiceBaseNumbers();
+            const allNet = exclNetBeforeAdd + inclNetBeforeAdd + noneNetBeforeAdd;
             let rawAddDisc;
-            if (isTaxApplied && totalTaxPercent > 0 && !isCompanyTaxInclusive) {
+            if (isTaxApplied && totalTaxPercent > 0 && exclNetBeforeAdd > 0) {
                 const t = totalTaxPercent / 100;
-                const ratio = allNet > 0 ? (taxableNetBeforeAddDisc / allNet) : 0;
-                const currentNormalTotal = allNet + (taxableNetBeforeAddDisc * t);
-                rawAddDisc = (currentNormalTotal - targetTotal) / (1 + (ratio * t));
+                const exclRatio = allNet > 0 ? (exclNetBeforeAdd / allNet) : 0;
+                const currentNormalTotal = allNet + (exclNetBeforeAdd * t);
+                rawAddDisc = (currentNormalTotal - targetTotal) / (1 + (exclRatio * t));
             } else {
                 rawAddDisc = allNet - targetTotal;
             }
@@ -4534,14 +4566,13 @@
         // 2. Process Spare Parts
         let subtotalTrading = 0;
         let tradingDiscount = 0;
-        let taxableTradingGross = 0;
-        let taxableTradingDiscount = 0;
-        let nonTaxableTradingGross = 0;
-        let nonTaxableTradingDiscount = 0;
+        let exclTradingGross = 0, exclTradingDisc = 0;
+        let inclTradingGross = 0, inclTradingDisc = 0;
+        let noneTradingGross = 0, noneTradingDisc = 0;
         document.querySelectorAll('#trading_rows_container .service-row-card').forEach(row => {
             const itemId = row.querySelector('.trading-item-id')?.value || '';
             const isOp = row.querySelector('.trading-op-chk')?.checked;
-            const applyTax = !isOp && Boolean(row.querySelector('.trading-tax-chk')?.checked);
+            const taxMode = isOp ? 'none' : (row.querySelector('.trading-tax-mode')?.value || 'none');
             const tName = row.querySelector('.trading-item-name')?.value || '';
             const rate = isOp ? 0 : (parseFloat(row.querySelector('.trading-rate')?.value) || 0);
             const qty = parseFloat(row.querySelector('.trading-qty')?.value) || 1;
@@ -4552,19 +4583,29 @@
                 if (!isOp) {
                     subtotalTrading += tLineGross;
                     tradingDiscount += disc;
-                    if (applyTax) {
-                        taxableTradingGross += tLineGross;
-                        taxableTradingDiscount += disc;
+                    if (taxMode === 'exclusive') {
+                        exclTradingGross += tLineGross;
+                        exclTradingDisc += disc;
+                    } else if (taxMode === 'inclusive') {
+                        inclTradingGross += tLineGross;
+                        inclTradingDisc += disc;
                     } else {
-                        nonTaxableTradingGross += tLineGross;
-                        nonTaxableTradingDiscount += disc;
+                        noneTradingGross += tLineGross;
+                        noneTradingDisc += disc;
                     }
                 }
 
+                const modeTag = isOp
+                    ? '<em style="color:#64748b;">(Operational)</em>'
+                    : (taxMode === 'none'
+                        ? '<em style="color:#64748b; font-size:0.78rem;">(No Tax)</em>'
+                        : (taxMode === 'inclusive'
+                            ? '<em style="color:#059669; font-size:0.78rem;">(Incl.)</em>'
+                            : '<em style="color:#0284c7; font-size:0.78rem;">(Excl.)</em>'));
                 const itemDiv = document.createElement('div');
                 itemDiv.className = 'summary-line';
                 itemDiv.innerHTML = `
-                    <span>${tName} (x${qty}) ${isOp ? '<em style="color:#64748b;">(Operational)</em>' : (!applyTax ? '<em style="color:#64748b; font-size:0.78rem;">(No Tax)</em>' : '')}</span>
+                    <span>${tName} (x${qty}) ${modeTag}</span>
                     <span>${CURRENCY}${tLineGross.toFixed(2)}</span>
                 `;
                 summaryItemsList.appendChild(itemDiv);
@@ -4608,13 +4649,21 @@
         const totalDiscount = servicesDiscount + tradingDiscount + addDiscount;
         const netAfterDiscount = Math.max(0, grossSubtotal - totalDiscount);
 
-        const taxableGross = subtotalServices + subtotalExtras + taxableTradingGross;
-        const taxableNetBeforeAdd = Math.max(0, taxableGross - servicesDiscount - taxableTradingDiscount);
-        const nonTaxableNetBeforeAdd = Math.max(0, nonTaxableTradingGross - nonTaxableTradingDiscount);
-        const allNetBeforeAdd = taxableNetBeforeAdd + nonTaxableNetBeforeAdd;
-        const taxableRatio = allNetBeforeAdd > 0 ? (taxableNetBeforeAdd / allNetBeforeAdd) : 0;
-        const taxableAddDisc = Math.min(taxableNetBeforeAdd, addDiscount * taxableRatio);
-        const taxableNetAfterDisc = Math.max(0, taxableNetBeforeAdd - taxableAddDisc);
+        const svcExtrasGross = subtotalServices + subtotalExtras;
+        const svcExtrasNet = Math.max(0, svcExtrasGross - servicesDiscount);
+        const exclGrossTotal = (isCompanyTaxInclusive ? 0 : svcExtrasGross) + exclTradingGross;
+        const inclGrossTotal = (isCompanyTaxInclusive ? svcExtrasGross : 0) + inclTradingGross;
+        const exclNetBeforeAdd = (isCompanyTaxInclusive ? 0 : svcExtrasNet) + Math.max(0, exclTradingGross - exclTradingDisc);
+        const inclNetBeforeAdd = (isCompanyTaxInclusive ? svcExtrasNet : 0) + Math.max(0, inclTradingGross - inclTradingDisc);
+        const noneNetBeforeAdd = Math.max(0, noneTradingGross - noneTradingDisc);
+        const allNetBeforeAdd = exclNetBeforeAdd + inclNetBeforeAdd + noneNetBeforeAdd;
+
+        const exclRatio = allNetBeforeAdd > 0 ? (exclNetBeforeAdd / allNetBeforeAdd) : 0;
+        const inclRatio = allNetBeforeAdd > 0 ? (inclNetBeforeAdd / allNetBeforeAdd) : 0;
+        const exclAddDisc = Math.min(exclNetBeforeAdd, addDiscount * exclRatio);
+        const inclAddDisc = Math.min(inclNetBeforeAdd, addDiscount * inclRatio);
+        const exclAfterDisc = Math.max(0, exclNetBeforeAdd - exclAddDisc);
+        const inclAfterDisc = Math.max(0, inclNetBeforeAdd - inclAddDisc);
 
         // Taxes breakdown
         let totalTaxAmount = 0;
@@ -4633,68 +4682,38 @@
         let discountDisplay = totalDiscount;
         let grandTotal = netAfterDiscount;
 
-        if (isCompanyTaxInclusive && isTaxApplied && totalTaxPercent > 0) {
-            // Tax Inclusive: only taxable items contain tax; non-taxable stock items remain untaxed.
-            grandTotal = netAfterDiscount;
+        if (isTaxApplied && totalTaxPercent > 0) {
             const factor = 1 + (totalTaxPercent / 100);
-            const baseTaxablePortion = taxableNetAfterDisc / factor;
-            totalTaxAmount = Math.max(0, taxableNetAfterDisc - baseTaxablePortion);
-
-            taxableSubtotal = (taxableGross / factor) + nonTaxableTradingGross;
-            const amountBeforeTaxVal = Math.max(0, grandTotal - totalTaxAmount);
-            discountDisplay = Math.max(0, taxableSubtotal - amountBeforeTaxVal);
+            const inclBase = inclAfterDisc / factor;
+            const totalTaxableBase = exclAfterDisc + inclBase;
+            const exclTaxTotal = exclAfterDisc * (totalTaxPercent / 100);
 
             document.querySelectorAll('.tax-checkbox:checked').forEach(cb => {
                 const pct = parseFloat(cb.getAttribute('data-percent')) || 0;
                 const tName = cb.getAttribute('data-name') || 'Tax';
-                const tAmt = baseTaxablePortion * (pct / 100);
+                const tAmt = totalTaxableBase * (pct / 100);
+                totalTaxAmount += tAmt;
 
+                const hasInclOnly = exclAfterDisc === 0 && inclAfterDisc > 0;
                 const taxLine = document.createElement('div');
                 taxLine.className = 'summary-line';
                 taxLine.style.color = '#64748b';
                 taxLine.innerHTML = `
-                    <span>+ ${tName} (${pct.toFixed(1)}%) <em style="font-size:0.75rem; color:#10b981; font-style:normal;">(incl.)</em></span>
+                    <span>+ ${tName} (${pct.toFixed(1)}%)${hasInclOnly ? ' <em style="font-size:0.75rem; color:#10b981; font-style:normal;">(incl.)</em>' : ''}</span>
                     <span>${CURRENCY}${tAmt.toFixed(2)}</span>
                 `;
                 taxesContainer.appendChild(taxLine);
             });
-        } else {
-            // Tax Exclusive:
-            taxableSubtotal = grossSubtotal;
-            discountDisplay = totalDiscount;
-            if (isTaxApplied) {
-                document.querySelectorAll('.tax-checkbox:checked').forEach(cb => {
-                    const pct = parseFloat(cb.getAttribute('data-percent')) || 0;
-                    const tName = cb.getAttribute('data-name') || 'Tax';
-                    const tAmt = taxableNetAfterDisc * (pct / 100);
-                    totalTaxAmount += tAmt;
 
-                    const taxLine = document.createElement('div');
-                    taxLine.className = 'summary-line';
-                    taxLine.style.color = '#64748b';
-                    taxLine.innerHTML = `
-                        <span>+ ${tName} (${pct.toFixed(1)}%)</span>
-                        <span>${CURRENCY}${tAmt.toFixed(2)}</span>
-                    `;
-                    taxesContainer.appendChild(taxLine);
-                });
-            }
-            grandTotal = netAfterDiscount + totalTaxAmount;
+            grandTotal = netAfterDiscount + exclTaxTotal;
+            taxableSubtotal = (inclGrossTotal / factor) + exclGrossTotal + noneTradingGross;
+            const amountBeforeTaxVal = Math.max(0, grandTotal - totalTaxAmount);
+            discountDisplay = Math.max(0, taxableSubtotal - amountBeforeTaxVal);
         }
 
-        // Keep each spare/stock row's displayed Total synced with current tax selection
+        // Keep each spare/stock row's displayed Total & Before Tax/Tax breakdown synced
         document.querySelectorAll('#trading_rows_container .service-row-card').forEach(row => {
-            const isOp = row.querySelector('.trading-op-chk')?.checked;
-            const applyTax = !isOp && Boolean(row.querySelector('.trading-tax-chk')?.checked);
-            const rate = isOp ? 0 : (parseFloat(row.querySelector('.trading-rate')?.value) || 0);
-            const qty = parseFloat(row.querySelector('.trading-qty')?.value) || 1;
-            const discount = isOp ? 0 : (parseFloat(row.querySelector('.trading-discount')?.value) || 0);
-            const baseTotal = Math.max(0, (rate * qty) - discount);
-            const rowDisplayTotal = (applyTax && isTaxApplied && totalTaxPercent > 0 && !isCompanyTaxInclusive)
-                ? baseTotal * (1 + (totalTaxPercent / 100))
-                : baseTotal;
-            const totalField = row.querySelector('.trading-total');
-            if (totalField) totalField.value = rowDisplayTotal.toFixed(2);
+            updateTradingRowDisplay(row, isTaxApplied ? totalTaxPercent : 0);
         });
 
         const collectedInput = document.getElementById('amount_collected_input');
@@ -4821,7 +4840,8 @@
             const itemName = row.querySelector('.trading-item-name')?.value || '';
             if (itemId) {
                 const isOp = row.querySelector('.trading-op-chk')?.checked || false;
-                const applyTax = isOp ? false : Boolean(row.querySelector('.trading-tax-chk')?.checked);
+                const taxMode = isOp ? 'none' : (row.querySelector('.trading-tax-mode')?.value || 'none');
+                const applyTax = taxMode !== 'none';
                 const rate = parseFloat(row.querySelector('.trading-rate').value) || 0;
                 const qty = parseFloat(row.querySelector('.trading-qty').value) || 1;
                 const discount = parseFloat(row.querySelector('.trading-discount').value) || 0;
@@ -4834,6 +4854,7 @@
                     net_taxable: isOp ? 0 : Math.max(0, (rate * qty) - discount),
                     is_operational: isOp,
                     apply_tax: applyTax,
+                    tax_mode: taxMode,
                     remarks: row.querySelector('.trading-remark')?.value.trim() || ''
                 });
             }

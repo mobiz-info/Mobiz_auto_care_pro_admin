@@ -557,6 +557,7 @@ def api_list_invoices(request):
                     'discount': str(item.discount),
                     'is_operational': item.is_operational,
                     'apply_tax': bool(getattr(item, 'apply_tax', False)),
+                    'tax_mode': (getattr(item, 'tax_mode', '') or ('exclusive' if getattr(item, 'apply_tax', False) else 'none')) if not item.is_operational else 'none',
                     'remarks': item.remarks or '',
                 }
                 for item in inv.items.all() if item.stock_item
@@ -3766,6 +3767,7 @@ def invoice_create(request):
                             'discount': float(item.discount or 0),
                             'is_operational': bool(item.is_operational),
                             'apply_tax': bool(getattr(item, 'apply_tax', False)),
+                            'tax_mode': (getattr(item, 'tax_mode', '') or ('exclusive' if getattr(item, 'apply_tax', False) else 'none')) if not item.is_operational else 'none',
                             'remarks': item.remarks or '',
                         })
                         continue
