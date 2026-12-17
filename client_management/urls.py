@@ -237,6 +237,7 @@ urlpatterns = [
     path('api/expenses/heads/create/', api_views.api_create_expense_head, name='api_create_expense_head'),
     path('api/stock/create/', api_views.api_create_stock, name='api_create_stock'),
     path('api/extras/list/', api_views.api_get_extras_list, name='api_get_extras_list'),
+    path('api/extras/remarks/save/', api_views.api_save_extra_remark, name='api_save_extra_remark'),
     path('api/service-categories/', api_views.api_get_service_categories, name='api_get_service_categories'),
 
     path('api/extras/create/', api_views.api_create_extra, name='api_create_extra'),

@@ -1952,7 +1952,10 @@ def api_create_invoice(request):
                 item_kwargs['extra'] = extra_obj
             remark_val = svc.get('remark') or svc.get('remarks')
             if remark_val:
-                item_kwargs['remarks'] = str(remark_val).strip()
+                clean_remark = str(remark_val).strip()
+                item_kwargs['remarks'] = clean_remark
+                if is_extra_flag or extra_obj:
+                    _save_extra_remark(invoice.branch.company if invoice.branch else None, clean_remark, user=user)
 
             item = InvoiceItem.objects.create(**item_kwargs)
 
@@ -2290,7 +2293,10 @@ def api_update_invoice(request):
                     item_kwargs['extra'] = extra_obj
                 remark_val = svc.get('remark') or svc.get('remarks')
                 if remark_val:
-                    item_kwargs['remarks'] = str(remark_val).strip()
+                    clean_remark = str(remark_val).strip()
+                    item_kwargs['remarks'] = clean_remark
+                    if is_extra_flag or extra_obj:
+                        _save_extra_remark(invoice.branch.company if invoice.branch else None, clean_remark, user=user)
 
                 item = InvoiceItem.objects.create(**item_kwargs)
 
@@ -7802,6 +7808,59 @@ def api_report_staff_income(request):
 
 
 @csrf_exempt
+def _get_company_extra_remarks(company):
+    """Return deduplicated list of saved extra remarks for a company (plus historical extra item remarks)."""
+    from .models import ExtraRemark
+    from finance_management.models import InvoiceItem
+
+    seen = {}
+    if company:
+        saved_qs = ExtraRemark.objects.filter(company=company, is_deleted=False).order_by('-date_added')
+        for r in saved_qs:
+            txt = (r.remark or '').strip()
+            if txt and txt.lower() not in seen:
+                seen[txt.lower()] = txt
+
+        hist_remarks = (
+            InvoiceItem.objects.filter(
+                invoice__branch__company=company,
+                extra__isnull=False,
+                is_deleted=False,
+            )
+            .exclude(remarks__isnull=True)
+            .exclude(remarks='')
+            .values_list('remarks', flat=True)
+            .distinct()
+        )
+        for hr in hist_remarks:
+            txt = (hr or '').strip()
+            if txt and txt.lower() not in seen:
+                seen[txt.lower()] = txt
+
+    return sorted(seen.values(), key=lambda x: x.lower())
+
+
+def _save_extra_remark(company, remark_text, user=None):
+    """Persist a new unique extra remark for the company."""
+    from .models import ExtraRemark
+    clean_text = (remark_text or '').strip()
+    if not clean_text or not company:
+        return None
+    existing = ExtraRemark.objects.filter(
+        company=company,
+        remark__iexact=clean_text,
+        is_deleted=False,
+    ).first()
+    if existing:
+        return existing
+    return ExtraRemark.objects.create(
+        company=company,
+        remark=clean_text[:255],
+        creator=user,
+        auto_id=get_auto_id(ExtraRemark),
+    )
+
+
 @csrf_exempt
 def api_get_extras_list(request):
     if request.method != 'GET':
@@ -7830,9 +7889,45 @@ def api_get_extras_list(request):
             'service_type_name': e.service_type.name if e.service_type else None,
             'service_type_slug': e.service_type.slug if e.service_type else None,
         } for e in extras]
-        
-        return JsonResponse({'success': True, 'extras': extras_list})
 
+        extra_remarks = _get_company_extra_remarks(company)
+        
+        return JsonResponse({'success': True, 'extras': extras_list, 'extra_remarks': extra_remarks})
+
+    except Exception as e:
+        return JsonResponse({'success': False, 'message': str(e)}, status=500)
+
+
+@csrf_exempt
+def api_save_extra_remark(request):
+    """Save a new extra remark for the user's company (works for both Bearer token and Django session)."""
+    if request.method != 'POST':
+        return JsonResponse({'success': False, 'message': 'Only POST method is allowed'}, status=405)
+
+    user = get_user_from_token(request)
+    if not user and getattr(request, 'user', None) and request.user.is_authenticated:
+        user = request.user
+    if not user:
+        return JsonResponse({'success': False, 'message': 'Unauthorized'}, status=401)
+
+    try:
+        data = json.loads(request.body or '{}')
+        remark_text = (data.get('remark') or '').strip()
+        if not remark_text:
+            return JsonResponse({'success': False, 'message': 'Remark text is required'}, status=400)
+
+        company = user.profile.company if hasattr(user, 'profile') and user.profile else None
+        if not company and getattr(user, 'managed_branch', None):
+            company = user.managed_branch.company
+        if not company:
+            return JsonResponse({'success': False, 'message': 'No company associated with user'}, status=400)
+
+        obj = _save_extra_remark(company, remark_text, user=user)
+        return JsonResponse({
+            'success': True,
+            'remark': obj.remark if obj else remark_text,
+            'extra_remarks': _get_company_extra_remarks(company),
+        })
     except Exception as e:
         return JsonResponse({'success': False, 'message': str(e)}, status=500)
 

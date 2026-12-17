@@ -3961,6 +3961,11 @@ def invoice_create(request):
         }),
         'enable_custom_final_total': bool(customisation.enable_custom_final_total) if customisation else False,
         'extras': extras_qs,
+        'extra_remarks_json': json.dumps(
+            __import__('client_management.api_views', fromlist=['_get_company_extra_remarks'])._get_company_extra_remarks(
+                company or (selected_branch_obj.company if selected_branch_obj else None)
+            )
+        ),
         'schemes': scheme_qs,
         'oil_products': oil_products,
         'oil_filters': oil_filters,

@@ -723,6 +723,17 @@ class Extra(BaseModel):
         return f"{self.name}{cat}"
 
 
+class ExtraRemark(BaseModel):
+    company = models.ForeignKey(Client, on_delete=models.CASCADE, related_name='extra_remarks', null=True, blank=True)
+    remark = models.CharField(max_length=255)
+
+    class Meta:
+        ordering = ['remark']
+
+    def __str__(self):
+        return self.remark
+
+
 class FirebaseSetting(BaseModel):
     company = models.OneToOneField(Client, on_delete=models.CASCADE, related_name='firebase_setting')
     api_key = models.CharField(max_length=255, blank=True, null=True)

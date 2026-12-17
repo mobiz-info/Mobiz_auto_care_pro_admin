@@ -175,6 +175,34 @@
     .stock-list-table td {
         padding: 12px 12px;
     }
+    .stock-pagination {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        flex-wrap: wrap;
+        gap: 12px;
+        margin-top: 18px;
+        padding-top: 14px;
+        border-top: 1px solid #e2e8f0;
+    }
+    .stock-pagination-links {
+        display: flex;
+        align-items: center;
+        flex-wrap: wrap;
+        gap: 6px;
+    }
+    .stock-pagination-links .page-link.active {
+        background: #1e3a8a;
+        color: #ffffff;
+        border-color: #1e3a8a;
+        font-weight: 700;
+        pointer-events: none;
+    }
+    .stock-pagination-links .page-ellipsis {
+        padding: 6px 8px;
+        color: #94a3b8;
+        font-weight: 600;
+    }
 </style>
 
 <div class="list-container">
@@ -191,6 +219,13 @@
                 <option value="trading" {% if selected_type == 'trading' %}selected{% endif %}>Trading Items</option>
                 <option value="operational" {% if selected_type == 'operational' %}selected{% endif %}>Operational Consumables</option>
                 <option value="both" {% if selected_type == 'both' %}selected{% endif %}>Trading & Operational</option>
+            </select>
+            <select name="category" class="search-input" style="width:auto; min-width:170px; padding-left:12px; cursor:pointer;" onchange="this.form.submit()">
+                <option value="">All Categories</option>
+                {% for cat in categories %}
+                <option value="{{ cat.id }}" {% if selected_category == cat.id|stringformat:'s' %}selected{% endif %}>{{ cat.name }}</option>
+                {% endfor %}
+                <option value="uncategorized" {% if selected_category == 'uncategorized' %}selected{% endif %}>Uncategorized</option>
             </select>
         </form>
 
@@ -242,7 +277,7 @@
             <tbody>
                 {% for stock in page_obj %}
                 <tr>
-                    <td style="color:#94a3b8;">{{ forloop.counter }}</td>
+                    <td style="color:#94a3b8; font-weight:600;">{{ page_obj.start_index|add:forloop.counter0 }}</td>
 
                     <td style="white-space:nowrap; font-size:0.84rem; color:#475569; font-weight:600;">
                         {{ stock.date_added|date:"d M Y"|default:"-" }}
@@ -341,14 +376,29 @@
 
     <!-- Pagination -->
     {% if page_obj.paginator.num_pages > 1 %}
-    <div class="pagination">
-        {% if page_obj.has_previous %}
-            <a href="?page={{ page_obj.previous_page_number }}&search={{ search }}&type={{ selected_type }}" class="page-link">Previous</a>
-        {% endif %}
-        <span>Page {{ page_obj.number }} of {{ page_obj.paginator.num_pages }}</span>
-        {% if page_obj.has_next %}
-            <a href="?page={{ page_obj.next_page_number }}&search={{ search }}&type={{ selected_type }}" class="page-link">Next</a>
-        {% endif %}
+    <div class="stock-pagination">
+        <div style="font-size:0.84rem; color:#64748b; font-weight:500;">
+            Showing <strong>{{ page_obj.start_index }}</strong>–<strong>{{ page_obj.end_index }}</strong> of <strong>{{ page_obj.paginator.count }}</strong> items
+        </div>
+        <div class="pagination stock-pagination-links" style="margin-top:0;">
+            {% if page_obj.has_previous %}
+                <a href="?page={{ page_obj.previous_page_number }}&search={{ search|urlencode }}&type={{ selected_type|urlencode }}&category={{ selected_category|urlencode }}" class="page-link">Previous</a>
+            {% endif %}
+
+            {% for item in page_range_items %}
+                {% if item.is_ellipsis %}
+                    <span class="page-ellipsis">...</span>
+                {% elif item.num == page_obj.number %}
+                    <span class="page-link active">{{ item.num }}</span>
+                {% else %}
+                    <a href="?page={{ item.num }}&search={{ search|urlencode }}&type={{ selected_type|urlencode }}&category={{ selected_category|urlencode }}" class="page-link">{{ item.num }}</a>
+                {% endif %}
+            {% endfor %}
+
+            {% if page_obj.has_next %}
+                <a href="?page={{ page_obj.next_page_number }}&search={{ search|urlencode }}&type={{ selected_type|urlencode }}&category={{ selected_category|urlencode }}" class="page-link">Next</a>
+            {% endif %}
+        </div>
     </div>
     {% endif %}
 

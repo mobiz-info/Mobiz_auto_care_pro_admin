@@ -252,7 +252,7 @@
                 </div>
                 <div class="company-header-meta">
                     {% if company.business_name and company.business_name != company.company_name %}
-                    <div><strong>Trading As:</strong> {{ company.business_name }}</div>
+                    <div>{{ company.business_name }}</div>
                     {% endif %}
                     {% if company.address %}
                     <div>{{ company.address }}</div>

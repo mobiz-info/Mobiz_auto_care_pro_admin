@@ -4491,7 +4491,9 @@ def stock_list(request):
 
     search = request.GET.get('search', '')
     item_type = request.GET.get('type', '')
+    selected_category = request.GET.get('category', '').strip()
     
+    company = None
     if request.user.is_superuser:
         stocks = Stock.objects.filter(is_deleted=False).select_related('group', 'sub_group', 'supplier', 'company').order_by('-date_added')
     else:
@@ -4524,17 +4526,45 @@ def stock_list(request):
     elif item_type == 'both':
         stocks = stocks.filter(is_trading=True, is_operational=True)
 
+    if selected_category == 'uncategorized':
+        stocks = stocks.filter(group__isnull=True)
+    elif selected_category:
+        import uuid as _uuid_cat
+        try:
+            _uuid_cat.UUID(selected_category)
+            stocks = stocks.filter(group_id=selected_category)
+        except ValueError:
+            selected_category = ''
+
+    from master.models import StockGroup
+    if request.user.is_superuser:
+        categories = StockGroup.objects.filter(is_deleted=False).order_by('name')
+    elif company:
+        categories = StockGroup.objects.filter(
+            Q(company=company) | Q(stocks__company=company, stocks__is_deleted=False),
+            is_deleted=False,
+        ).distinct().order_by('name')
+    else:
+        categories = StockGroup.objects.none()
+
     paginator = Paginator(stocks, 15)
     page_number = request.GET.get('page')
     page_obj = paginator.get_page(page_number)
+    page_range_items = [
+        {'num': p, 'is_ellipsis': p == paginator.ELLIPSIS}
+        for p in paginator.get_elided_page_range(page_obj.number, on_each_side=2, on_ends=1)
+    ]
 
     from client_management.models import Client
     companies = Client.objects.filter(is_deleted=False).order_by('company_name') if request.user.is_superuser else []
 
     return render(request, 'stock/list.html', {
         'page_obj': page_obj,
+        'page_range_items': page_range_items,
         'search': search,
         'selected_type': item_type,
+        'selected_category': selected_category,
+        'categories': categories,
         'companies': companies,
         'today_date': now().date().strftime('%Y-%m-%d'),
         'title': 'Stock Item',

@@ -1143,6 +1143,10 @@
                             <span>Total Discount</span>
                             <span id="summary_discount"><strong>-{{ currency_symbol }}0.00</strong></span>
                         </div>
+                        <div class="summary-line" id="summary_amount_before_tax_row" style="display: none; font-weight: 600;">
+                            <span>Amount Before Tax</span>
+                            <span id="summary_amount_before_tax">{{ currency_symbol }}0.00</span>
+                        </div>
                         <div id="summary_taxes_container">
                             <!-- Dynamic tax breakdown lines -->
                         </div>
@@ -1601,6 +1605,8 @@
     { id: "{{ e.id }}", name: "{{ e.name|escapejs }}", rate: parseFloat("{{ e.rate|default:0 }}") || 0 },
     {% endfor %}
     ];
+
+    let savedExtraRemarks = {{ extra_remarks_json|default:'[]'|safe }};
 
     document.addEventListener("DOMContentLoaded", () => {
         const urlParams = new URLSearchParams(window.location.search);
@@ -4049,15 +4055,176 @@
                     <label>Total (${CURRENCY})</label>
                     <input type="number" class="form-control extra-total" value="0.00" readonly aria-label="Extra total">
                 </div>
-                <div class="form-group">
+                <div class="form-group" style="position: relative;">
                     <label>Remarks / Notes</label>
-                    <input type="text" class="form-control extra-remark" placeholder="Extra note..." oninput="calculateTotals()">
+                    <div style="position: relative; display: flex; align-items: center;">
+                        <input type="text" class="form-control extra-remark" placeholder="Search or type remark..."
+                            autocomplete="off" style="padding-right: 32px;"
+                            onfocus="openExtraRemarkDropdown('${rowId}')"
+                            oninput="onExtraRemarkInput('${rowId}')"
+                            onkeydown="onExtraRemarkKeyDown(event, '${rowId}')">
+                        <button type="button" onclick="toggleExtraRemarkDropdown('${rowId}')" tabindex="-1"
+                            style="position: absolute; right: 6px; background: transparent; border: none; color: #64748b; cursor: pointer; padding: 4px; display: flex; align-items: center;">
+                            <i class="ph ph-caret-down"></i>
+                        </button>
+                    </div>
+                    <div class="autocomplete-list extra-remark-dropdown" style="max-height: 190px; overflow-y: auto;"></div>
                 </div>
             </div>
         `;
         container.appendChild(row);
         calculateExtraLineTotal(rowId);
     }
+
+    function addSavedExtraRemarkLocally(remarkText) {
+        const clean = (remarkText || '').trim();
+        if (!clean) return;
+        const exists = savedExtraRemarks.some(r => r.toLowerCase() === clean.toLowerCase());
+        if (!exists) {
+            savedExtraRemarks.push(clean);
+            savedExtraRemarks.sort((a, b) => a.toLowerCase().localeCompare(b.toLowerCase()));
+        }
+    }
+
+    function persistExtraRemarkAsync(remarkText) {
+        const clean = (remarkText || '').trim();
+        if (!clean) return;
+        addSavedExtraRemarkLocally(clean);
+        const csrfToken = document.querySelector('[name=csrfmiddlewaretoken]')?.value || '';
+        fetch('/api/extras/remarks/save/', {
+            method: 'POST',
+            headers: {
+                'Content-Type': 'application/json',
+                ...(csrfToken ? { 'X-CSRFToken': csrfToken } : {}),
+            },
+            body: JSON.stringify({ remark: clean }),
+        })
+            .then(res => res.json())
+            .then(data => {
+                if (data.success && Array.isArray(data.extra_remarks)) {
+                    savedExtraRemarks = data.extra_remarks;
+                }
+            })
+            .catch(() => {});
+    }
+
+    function closeAllExtraRemarkDropdowns(exceptRowId = null) {
+        document.querySelectorAll('#extra_rows_container .service-row-card').forEach(r => {
+            if (exceptRowId && r.id === exceptRowId) return;
+            const dd = r.querySelector('.extra-remark-dropdown');
+            if (dd) dd.style.display = 'none';
+        });
+    }
+
+    function renderExtraRemarkDropdown(rowId) {
+        const row = document.getElementById(rowId);
+        if (!row) return;
+        const input = row.querySelector('.extra-remark');
+        const dd = row.querySelector('.extra-remark-dropdown');
+        if (!input || !dd) return;
+
+        const q = input.value.trim();
+        const qLower = q.toLowerCase();
+        const matches = qLower
+            ? savedExtraRemarks.filter(r => r.toLowerCase().includes(qLower))
+            : savedExtraRemarks.slice();
+
+        dd.innerHTML = '';
+
+        const exactMatch = q && savedExtraRemarks.some(r => r.toLowerCase() === qLower);
+        if (q && !exactMatch) {
+            const addItem = document.createElement('div');
+            addItem.className = 'autocomplete-item';
+            addItem.style.color = '#1e3a8a';
+            addItem.style.fontWeight = '700';
+            addItem.style.background = '#eff6ff';
+            addItem.innerHTML = `<span>+ Save &amp; Use "${escapeHtml(q)}"</span>`;
+            addItem.onmousedown = function (e) {
+                e.preventDefault();
+                selectExtraRemark(rowId, q, true);
+            };
+            dd.appendChild(addItem);
+        }
+
+        if (matches.length === 0 && !q) {
+            const emptyDiv = document.createElement('div');
+            emptyDiv.style.padding = '10px 12px';
+            emptyDiv.style.color = '#94a3b8';
+            emptyDiv.style.fontSize = '0.82rem';
+            emptyDiv.innerText = 'No saved remarks yet — type to add one';
+            dd.appendChild(emptyDiv);
+        } else {
+            matches.forEach(itemText => {
+                const div = document.createElement('div');
+                div.className = 'autocomplete-item';
+                div.innerText = itemText;
+                div.onmousedown = function (e) {
+                    e.preventDefault();
+                    selectExtraRemark(rowId, itemText, false);
+                };
+                dd.appendChild(div);
+            });
+        }
+
+        dd.style.display = dd.children.length > 0 ? 'block' : 'none';
+    }
+
+    function openExtraRemarkDropdown(rowId) {
+        closeAllExtraRemarkDropdowns(rowId);
+        renderExtraRemarkDropdown(rowId);
+    }
+
+    function toggleExtraRemarkDropdown(rowId) {
+        const row = document.getElementById(rowId);
+        const dd = row?.querySelector('.extra-remark-dropdown');
+        if (!dd) return;
+        if (dd.style.display === 'block') {
+            dd.style.display = 'none';
+        } else {
+            openExtraRemarkDropdown(rowId);
+            row.querySelector('.extra-remark')?.focus();
+        }
+    }
+
+    function onExtraRemarkInput(rowId) {
+        renderExtraRemarkDropdown(rowId);
+        calculateTotals();
+    }
+
+    function onExtraRemarkKeyDown(event, rowId) {
+        if (event.key === 'Escape') {
+            const row = document.getElementById(rowId);
+            const dd = row?.querySelector('.extra-remark-dropdown');
+            if (dd) dd.style.display = 'none';
+        } else if (event.key === 'Enter') {
+            event.preventDefault();
+            const row = document.getElementById(rowId);
+            const input = row?.querySelector('.extra-remark');
+            const val = input?.value.trim() || '';
+            if (val) {
+                selectExtraRemark(rowId, val, true);
+            }
+        }
+    }
+
+    function selectExtraRemark(rowId, remarkText, saveNow) {
+        const row = document.getElementById(rowId);
+        if (!row) return;
+        const input = row.querySelector('.extra-remark');
+        const dd = row.querySelector('.extra-remark-dropdown');
+        if (input) input.value = remarkText;
+        if (dd) dd.style.display = 'none';
+        if (saveNow) {
+            persistExtraRemarkAsync(remarkText);
+        }
+        calculateTotals();
+    }
+
+    document.addEventListener('click', function (e) {
+        if (!e.target.closest('.extra-remark') && !e.target.closest('.extra-remark-dropdown') && !e.target.closest('button[onclick*="toggleExtraRemarkDropdown"]')) {
+            closeAllExtraRemarkDropdowns();
+        }
+    });
 
     function onExtraSelected(rowId) {
         const row = document.getElementById(rowId);
@@ -4468,6 +4635,17 @@
         const balanceDue = Math.max(0, grandTotal - collected);
 
         // Update Summary Elements
+        const amountBeforeTax = Math.max(0, taxableSubtotal - discountDisplay);
+        const amtBeforeTaxRow = document.getElementById('summary_amount_before_tax_row');
+        const amtBeforeTaxEl = document.getElementById('summary_amount_before_tax');
+        if (amtBeforeTaxRow && amtBeforeTaxEl) {
+            if (isTaxApplied && totalTaxPercent > 0) {
+                amtBeforeTaxRow.style.display = 'flex';
+                amtBeforeTaxEl.innerText = `${CURRENCY}${amountBeforeTax.toFixed(2)}`;
+            } else {
+                amtBeforeTaxRow.style.display = 'none';
+            }
+        }
         document.getElementById('summary_subtotal').innerText = `${CURRENCY}${taxableSubtotal.toFixed(2)}`;
         document.getElementById('summary_discount').innerText = `-${CURRENCY}${discountDisplay.toFixed(2)}`;
         document.getElementById('summary_grand_total').innerText = `${CURRENCY}${grandTotal.toFixed(2)}`;
@@ -4592,6 +4770,7 @@
                 const sel = row.querySelector('.extra-select');
                 if (sel.value) {
                     const remarkTxt = row.querySelector('.extra-remark')?.value.trim() || '';
+                    if (remarkTxt) addSavedExtraRemarkLocally(remarkTxt);
                     const baseName = sel.options[sel.selectedIndex]?.text.split(' (')[0] || 'Extra';
                     servicesPayload.push({
                         id: sel.value,
