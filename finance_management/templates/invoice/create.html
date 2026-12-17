@@ -4003,7 +4003,18 @@
         const qty = parseFloat(row.querySelector('.trading-qty')?.value) || 1;
         const discount = isOp ? 0 : (parseFloat(row.querySelector('.trading-discount')?.value) || 0);
 
-        const lineTotal = Math.max(0, (rate * qty) - discount);
+        const isTaxApplied = Boolean(document.getElementById('apply_tax_checkbox')?.checked);
+        let activeTaxPct = 0;
+        if (isTaxApplied) {
+            document.querySelectorAll('.tax-checkbox:checked').forEach(cb => {
+                activeTaxPct += parseFloat(cb.getAttribute('data-percent')) || 0;
+            });
+        }
+        const applyTax = !isOp && Boolean(taxChk?.checked);
+        const baseTotal = Math.max(0, (rate * qty) - discount);
+        const lineTotal = (applyTax && activeTaxPct > 0 && !isCompanyTaxInclusive)
+            ? baseTotal * (1 + (activeTaxPct / 100))
+            : baseTotal;
         const totalField = row.querySelector('.trading-total');
         if (totalField) totalField.value = lineTotal.toFixed(2);
 
@@ -4670,6 +4681,21 @@
             }
             grandTotal = netAfterDiscount + totalTaxAmount;
         }
+
+        // Keep each spare/stock row's displayed Total synced with current tax selection
+        document.querySelectorAll('#trading_rows_container .service-row-card').forEach(row => {
+            const isOp = row.querySelector('.trading-op-chk')?.checked;
+            const applyTax = !isOp && Boolean(row.querySelector('.trading-tax-chk')?.checked);
+            const rate = isOp ? 0 : (parseFloat(row.querySelector('.trading-rate')?.value) || 0);
+            const qty = parseFloat(row.querySelector('.trading-qty')?.value) || 1;
+            const discount = isOp ? 0 : (parseFloat(row.querySelector('.trading-discount')?.value) || 0);
+            const baseTotal = Math.max(0, (rate * qty) - discount);
+            const rowDisplayTotal = (applyTax && isTaxApplied && totalTaxPercent > 0 && !isCompanyTaxInclusive)
+                ? baseTotal * (1 + (totalTaxPercent / 100))
+                : baseTotal;
+            const totalField = row.querySelector('.trading-total');
+            if (totalField) totalField.value = rowDisplayTotal.toFixed(2);
+        });
 
         const collectedInput = document.getElementById('amount_collected_input');
         const isCashInvoice = document.getElementById('sales_type_select').value === 'cash';
