@@ -863,6 +863,25 @@ def find_matching_branch(company, choice, choice_id_raw='', choice_title_raw='',
     return None
 
 
+def _build_branch_contact_reply(br, setting=None, company=None):
+    """Build WhatsApp Contact Us reply for a branch, falling back to WhatsApp/company phone."""
+    lines = [f"📞 *Contact Us: {br.name}*"]
+    contact_phone = (
+        (getattr(br, 'phone', None) or '').strip()
+        or (getattr(setting, 'whatsapp_number', None) or '').strip()
+        or (getattr(company, 'phone', None) or '').strip()
+    )
+    if contact_phone:
+        lines.append(f"Phone: {contact_phone}")
+    contact_email = (getattr(br, 'email', None) or '').strip()
+    if contact_email:
+        lines.append(f"Email: {contact_email}")
+    reply_text = "\n".join(lines)
+    if len(lines) == 1:
+        reply_text += "\nNo contact details available for this branch."
+    return reply_text
+
+
 @csrf_exempt
 def api_whatsapp_webhook(request):
 
@@ -1479,14 +1498,7 @@ def api_whatsapp_webhook(request):
                     br = find_matching_branch(company, choice, choice_id_raw, choice_title_raw, incoming_msg)
                         
                     if br:
-                        lines = [f"📞 *Contact Us: {br.name}*"]
-                        if br.phone:
-                            lines.append(f"Phone: {br.phone}")
-                        if br.email:
-                            lines.append(f"Email: {br.email}")
-                        reply_text = "\n".join(lines)
-                        if len(lines) == 1:
-                            reply_text += "\nNo contact details available for this branch."
+                        reply_text = _build_branch_contact_reply(br, setting=setting, company=company)
                         is_menu = False
                         session.delete()
                     else:
@@ -2714,14 +2726,7 @@ def api_whatsapp_webhook(request):
                 branches = company.branches.filter(is_deleted=False)
                 if branches.count() == 1:
                     br = branches.first()
-                    lines = [f"📞 *Contact Us: {br.name}*"]
-                    if br.phone:
-                        lines.append(f"Phone: {br.phone}")
-                    if br.email:
-                        lines.append(f"Email: {br.email}")
-                    reply_text = "\n".join(lines)
-                    if len(lines) == 1:
-                        reply_text += "\nNo contact details available for this branch."
+                    reply_text = _build_branch_contact_reply(br, setting=setting, company=company)
                     is_menu = False
                 elif branches.count() > 1:
                     from core.functions import get_auto_id
@@ -2749,7 +2754,15 @@ def api_whatsapp_webhook(request):
                         "sections": [{"title": "Our Branches", "choices": choices_list}]
                     }
                 else:
-                    reply_text = "📞 No contact details are currently available."
+                    fallback_phone = (
+                        (getattr(setting, 'whatsapp_number', None) or '').strip()
+                        or (getattr(company, 'phone', None) or '').strip()
+                    )
+                    reply_text = (
+                        f"📞 *Contact Us*\nPhone: {fallback_phone}"
+                        if fallback_phone
+                        else "📞 No contact details are currently available."
+                    )
                     is_menu = False
             else:
                 # Default greeting + main menu
