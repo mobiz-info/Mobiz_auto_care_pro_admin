@@ -7895,27 +7895,46 @@ def _save_extra_remark(company, remark_text, user=None):
     )
 
 
+def _get_api_or_session_user(request):
+    user = get_user_from_token(request)
+    if not user and getattr(request, 'user', None) and request.user.is_authenticated:
+        user = request.user
+    return user
+
+
+def _resolve_user_company(user, branch_id=None):
+    company = getattr(user.profile, 'company', None) if hasattr(user, 'profile') and user.profile else None
+    if not company and getattr(user, 'managed_branch', None):
+        company = user.managed_branch.company
+    if not company and branch_id:
+        branch_obj = Branch.objects.select_related('company').filter(id=branch_id, is_deleted=False).first()
+        if branch_obj:
+            company = branch_obj.company
+    return company
+
+
 @csrf_exempt
 def api_get_extras_list(request):
     if request.method != 'GET':
         return JsonResponse({'success': False, 'message': 'Only GET method is allowed'}, status=405)
-        
-    user = get_user_from_token(request)
+
+    user = _get_api_or_session_user(request)
     if not user:
         return JsonResponse({'success': False, 'message': 'Unauthorized'}, status=401)
-        
+
     try:
         from .models import Extra
+        from service_management.models import ServiceType
         from django.db.models import Q
-        company = user.profile.company
+        company = _resolve_user_company(user)
         if not company:
             return JsonResponse({'success': False, 'message': 'No company associated with user'}, status=400)
-            
+
         extras = Extra.objects.filter(
             Q(company=company) | Q(company__isnull=True),
             is_deleted=False
         ).select_related('service_type').order_by('name')
-        
+
         extras_list = [{
             'id': str(e.id),
             'name': e.name,
@@ -7924,9 +7943,20 @@ def api_get_extras_list(request):
             'service_type_slug': e.service_type.slug if e.service_type else None,
         } for e in extras]
 
+        service_types = [{
+            'id': str(c.id),
+            'name': c.name,
+            'slug': c.slug,
+        } for c in ServiceType.objects.filter(is_deleted=False).order_by('name')]
+
         extra_remarks = _get_company_extra_remarks(company)
-        
-        return JsonResponse({'success': True, 'extras': extras_list, 'extra_remarks': extra_remarks})
+
+        return JsonResponse({
+            'success': True,
+            'extras': extras_list,
+            'extra_remarks': extra_remarks,
+            'service_types': service_types,
+        })
 
     except Exception as e:
         return JsonResponse({'success': False, 'message': str(e)}, status=500)
@@ -7938,9 +7968,7 @@ def api_save_extra_remark(request):
     if request.method != 'POST':
         return JsonResponse({'success': False, 'message': 'Only POST method is allowed'}, status=405)
 
-    user = get_user_from_token(request)
-    if not user and getattr(request, 'user', None) and request.user.is_authenticated:
-        user = request.user
+    user = _get_api_or_session_user(request)
     if not user:
         return JsonResponse({'success': False, 'message': 'Unauthorized'}, status=401)
 
@@ -7950,9 +7978,7 @@ def api_save_extra_remark(request):
         if not remark_text:
             return JsonResponse({'success': False, 'message': 'Remark text is required'}, status=400)
 
-        company = user.profile.company if hasattr(user, 'profile') and user.profile else None
-        if not company and getattr(user, 'managed_branch', None):
-            company = user.managed_branch.company
+        company = _resolve_user_company(user)
         if not company:
             return JsonResponse({'success': False, 'message': 'No company associated with user'}, status=400)
 
@@ -7970,7 +7996,7 @@ def api_save_extra_remark(request):
 def api_get_service_categories(request):
     if request.method != 'GET':
         return JsonResponse({'success': False, 'message': 'Only GET method is allowed'}, status=405)
-    user = get_user_from_token(request)
+    user = _get_api_or_session_user(request)
     if not user:
         return JsonResponse({'success': False, 'message': 'Unauthorized'}, status=401)
     try:
@@ -7986,30 +8012,30 @@ def api_get_service_categories(request):
 def api_create_extra(request):
     if request.method != 'POST':
         return JsonResponse({'success': False, 'message': 'Only POST method is allowed'}, status=405)
-        
-    user = get_user_from_token(request)
+
+    user = _get_api_or_session_user(request)
     if not user:
         return JsonResponse({'success': False, 'message': 'Unauthorized'}, status=401)
-        
-    company = getattr(user.profile, 'company', None) if hasattr(user, 'profile') else None
-    if not company and not user.is_superuser:
-        return JsonResponse({'success': False, 'message': 'No company associated with user'}, status=400)
-        
+
     try:
         from .models import Extra
         from service_management.models import ServiceType
         from core.functions import get_auto_id
-        
-        data = json.loads(request.body)
-        name = data.get('name', '').strip()
+
+        data = json.loads(request.body or '{}')
+        name = (data.get('name') or '').strip()
         service_type_id = data.get('service_type_id') or data.get('service_category_id')
-        
+        branch_id = data.get('branch_id')
+        company = _resolve_user_company(user, branch_id=branch_id)
+        if not company and not user.is_superuser:
+            return JsonResponse({'success': False, 'message': 'No company associated with user'}, status=400)
+
         if not name:
             return JsonResponse({'success': False, 'message': 'name is required'}, status=400)
-            
+
         if Extra.objects.filter(company=company, name__iexact=name, is_deleted=False).exists():
             return JsonResponse({'success': False, 'message': 'Extra item already exists'}, status=400)
-            
+
         service_type = None
         if service_type_id:
             service_type = get_object_or_404(ServiceType, id=service_type_id, is_deleted=False)
@@ -8030,6 +8056,170 @@ def api_create_extra(request):
                 'service_type_id': str(extra.service_type.id) if extra.service_type else None,
                 'service_type_name': extra.service_type.name if extra.service_type else None,
             }
+        })
+    except Exception as e:
+        return JsonResponse({'success': False, 'message': str(e)}, status=500)
+
+
+@csrf_exempt
+def api_new_job_today_queue(request):
+    """Return today's newly added vehicles & today's invoiced vehicles, Pending first and Invoiced last."""
+    if request.method != 'GET':
+        return JsonResponse({'success': False, 'message': 'Only GET method is allowed'}, status=405)
+
+    user = _get_api_or_session_user(request)
+    if not user:
+        return JsonResponse({'success': False, 'message': 'Unauthorized'}, status=401)
+
+    try:
+        from finance_management.models import Invoice
+        branch_id = (request.GET.get('branch_id') or '').strip()
+        role_name = getattr(getattr(getattr(user, 'profile', None), 'role', None), 'name', None)
+        managed_branch = getattr(user, 'managed_branch', None)
+        company = _resolve_user_company(user, branch_id=branch_id)
+
+        if not company and role_name != 'SUPER_ADMIN' and not user.is_superuser:
+            return JsonResponse({'success': False, 'message': 'No company associated with user'}, status=400)
+
+        today = timezone.now().date()
+        effective_branch_id = str(managed_branch.id) if (role_name == 'BRANCH_ADMIN' and managed_branch) else branch_id
+
+        vehicles_qs = CustomerVehicle.objects.filter(
+            is_deleted=False,
+            customer__is_deleted=False,
+            date_added__date=today,
+        ).select_related(
+            'customer', 'customer__customer_type', 'customer__branch',
+            'vehicle_type_model', 'vehicle_type_model__vehicle_type',
+            'make', 'brand_model', 'color', 'emission_standard',
+        )
+        invoices_qs = Invoice.objects.filter(
+            is_deleted=False,
+            date=today,
+            vehicle__isnull=False,
+        ).select_related(
+            'branch', 'customer', 'customer__customer_type', 'customer__branch',
+            'vehicle', 'vehicle__customer', 'vehicle__customer__customer_type', 'vehicle__customer__branch',
+            'vehicle__vehicle_type_model', 'vehicle__vehicle_type_model__vehicle_type',
+            'vehicle__make', 'vehicle__brand_model', 'vehicle__color', 'vehicle__emission_standard',
+        ).order_by('-date_added', '-auto_id')
+
+        if effective_branch_id:
+            vehicles_qs = vehicles_qs.filter(customer__branch_id=effective_branch_id)
+            invoices_qs = invoices_qs.filter(branch_id=effective_branch_id)
+        elif company:
+            vehicles_qs = vehicles_qs.filter(customer__company=company)
+            invoices_qs = invoices_qs.filter(branch__company=company)
+
+        def serialize_customer_vehicle(v, cust):
+            v_type_name = (
+                v.vehicle_type_model.vehicle_type.name
+                if v.vehicle_type_model and v.vehicle_type_model.vehicle_type else ''
+            )
+            v_model_name = v.vehicle_type_model.name if v.vehicle_type_model else 'Unknown'
+            v_payload = {
+                'id': str(v.id),
+                'no': v.vehicle_number,
+                'number': v.vehicle_number,
+                'vehicle_type_model_id': str(v.vehicle_type_model_id) if v.vehicle_type_model_id else '',
+                'vehicle_type_id': str(v.vehicle_type_model.vehicle_type_id) if (v.vehicle_type_model_id and v.vehicle_type_model.vehicle_type_id) else '',
+                'make_id': str(v.make_id or ''),
+                'brand_model_id': str(v.brand_model_id or ''),
+                'color_id': str(v.color_id or ''),
+                'type': v_model_name,
+                'vehicle_type': v_type_name,
+                'wheel_type': v.wheel_type or 'normal_wheel',
+                'fuel_type': v.fuel_type or '',
+                'make': v.make.name if v.make else '',
+                'model': (v.brand_model.name if v.brand_model else '') or v_model_name,
+                'color': v.color.name if v.color else '',
+                'current_odometer_km': getattr(v, 'current_odometer_km', None) or 0,
+                'date_added': v.date_added.isoformat() if v.date_added else '',
+            }
+            c_payload = {
+                'id': str(cust.id),
+                'name': cust.name,
+                'type': cust.customer_type.name if cust.customer_type else 'Regular',
+                'customer_type_id': str(cust.customer_type.id) if cust.customer_type else '',
+                'phone': cust.phone or '',
+                'whatsapp': cust.whatsapp_number or '',
+                'email': cust.email or '',
+                'address': cust.address or '',
+                'state': getattr(cust, 'state', None) or '',
+                'tax_number': cust.tax_number or '',
+                'tin_number': cust.tin_number or '',
+                'branch_id': str(cust.branch.id) if cust.branch else '',
+                'branch': cust.branch.name if cust.branch else '',
+                'vehicles': [v_payload],
+            }
+            return c_payload, v_payload
+
+        queue_map = {}
+
+        # First record all vehicles invoiced today (ordered newest invoice first)
+        for inv in invoices_qs:
+            v = inv.vehicle
+            cust = inv.customer or (v.customer if v else None)
+            if not v or not cust or v.is_deleted or cust.is_deleted:
+                continue
+            vid = str(v.id)
+            if vid not in queue_map:
+                c_payload, v_payload = serialize_customer_vehicle(v, cust)
+                sort_ts = inv.date_added.timestamp() if inv.date_added else 0.0
+                queue_map[vid] = {
+                    'vehicle_id': vid,
+                    'customer': c_payload,
+                    'vehicle': v_payload,
+                    'is_invoiced_today': True,
+                    'invoice_id': str(inv.id),
+                    'invoice_number': inv.invoice_number,
+                    'invoice_total': f"{float(inv.total or 0):.2f}",
+                    'invoice_count': 1,
+                    'time_display': inv.date_added.strftime('%I:%M %p') if inv.date_added else '',
+                    'branch_name': inv.branch.name if inv.branch else (cust.branch.name if cust.branch else ''),
+                    '_sort_ts': sort_ts,
+                }
+            else:
+                queue_map[vid]['invoice_count'] += 1
+
+        # Next add vehicles created today that are not yet invoiced today
+        for v in vehicles_qs:
+            vid = str(v.id)
+            if vid in queue_map:
+                continue
+            cust = v.customer
+            c_payload, v_payload = serialize_customer_vehicle(v, cust)
+            sort_ts = v.date_added.timestamp() if v.date_added else 0.0
+            queue_map[vid] = {
+                'vehicle_id': vid,
+                'customer': c_payload,
+                'vehicle': v_payload,
+                'is_invoiced_today': False,
+                'invoice_id': None,
+                'invoice_number': None,
+                'invoice_total': None,
+                'invoice_count': 0,
+                'time_display': v.date_added.strftime('%I:%M %p') if v.date_added else '',
+                'branch_name': cust.branch.name if cust.branch else '',
+                '_sort_ts': sort_ts,
+            }
+
+        items = list(queue_map.values())
+        # Pending (not invoiced) FIRST, Invoiced LAST; newest first within each group
+        items.sort(key=lambda x: (1 if x['is_invoiced_today'] else 0, -x['_sort_ts']))
+        for item in items:
+            item.pop('_sort_ts', None)
+
+        pending_count = sum(1 for i in items if not i['is_invoiced_today'])
+        invoiced_count = sum(1 for i in items if i['is_invoiced_today'])
+
+        return JsonResponse({
+            'success': True,
+            'date': str(today),
+            'pending_count': pending_count,
+            'invoiced_count': invoiced_count,
+            'total_count': len(items),
+            'items': items,
         })
     except Exception as e:
         return JsonResponse({'success': False, 'message': str(e)}, status=500)

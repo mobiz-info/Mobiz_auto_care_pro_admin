@@ -241,6 +241,7 @@ urlpatterns = [
     path('api/service-categories/', api_views.api_get_service_categories, name='api_get_service_categories'),
 
     path('api/extras/create/', api_views.api_create_extra, name='api_create_extra'),
+    path('api/new-job/today-queue/', api_views.api_new_job_today_queue, name='api_new_job_today_queue'),
     path('api/extras/edit/<uuid:id>/', api_views.api_edit_extra, name='api_edit_extra'),
     path('api/extras/edit/', api_views.api_edit_extra, name='api_edit_extra_body'),
     path('api/extras/delete/<uuid:id>/', api_views.api_delete_extra, name='api_delete_extra'),

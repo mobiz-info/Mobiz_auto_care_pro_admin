@@ -1553,7 +1553,7 @@ def job_report(request):
 
     from django.db.models import Sum, Count, Q, ExpressionWrapper, F, DecimalField
     from finance_management.models import Invoice
-    from service_management.models import ServiceType, BranchServiceCategory, Service, BranchService, CompanyService
+    from service_management.models import Service, ServiceType, BranchServiceCategory, Service, BranchService, CompanyService
     from client_management.models import Client
 
     today = timezone.localdate() if hasattr(timezone, 'localdate') else timezone.now().date()
@@ -3675,7 +3675,7 @@ def invoice_create(request):
 
     from client_management.models import Customer, Stock, Scheme, Extra, Branch, CustomerType, Staff
     from tax_management.models import CompanyTax
-    from service_management.models import Service
+    from service_management.models import Service, ServiceType
     from master.models import (Country, OilProduct, OilFilter, TyreBrand, Tyre, Battery,
                                InsuranceCompany, PurchaseInvoiceItem,
                                VehicleType, VehicleTypeModel, VehicleMake, VehicleBrandModel,
@@ -4045,6 +4045,7 @@ def invoice_create(request):
         }),
         'enable_custom_final_total': bool(customisation.enable_custom_final_total) if customisation else False,
         'extras': extras_qs,
+        'service_types': ServiceType.objects.filter(is_deleted=False).order_by('name'),
         'extra_remarks_json': json.dumps(
             __import__('client_management.api_views', fromlist=['_get_company_extra_remarks'])._get_company_extra_remarks(
                 company or (selected_branch_obj.company if selected_branch_obj else None)

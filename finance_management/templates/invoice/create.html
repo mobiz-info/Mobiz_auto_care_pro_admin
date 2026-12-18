@@ -670,9 +670,9 @@
             <div class="app-card-title">
                 <i class="ph ph-magnifying-glass"></i> New Job - Customer & Vehicle Search
             </div>
-            <!-- <button type="button" class="search-btn" style="background: #0284c7; padding: 8px 16px; font-size: 0.85rem; margin: 0; box-shadow: 0 2px 8px rgba(2,132,199,0.25);" onclick="openQuickCounterSaleModal()">
-                <i class="ph-bold ph-shopping-bag"></i> 🛍️ Direct / Counter Sale (No Vehicle)
-            </button> -->
+            <button type="button" class="search-btn" style="background: #0f172a; padding: 8px 16px; font-size: 0.85rem; margin: 0;" onclick="openTodayQueueModal()">
+                <i class="ph-bold ph-queue"></i> Today's Queue
+            </button>
         </div>
 
         <div class="form-grid" style="grid-template-columns: repeat(auto-fit, minmax(280px, 1fr));">
@@ -958,11 +958,18 @@
                                 onchange="toggleExtrasCard(this)">
                             <span class="app-card-title" style="margin: 0;"><i class="ph ph-tag"></i> Add Extras</span>
                         </label>
-                        <button type="button" id="btn_add_extra_row" class="search-btn"
-                            style="display: none; padding: 6px 14px; font-size: 0.82rem; background:#475569;"
-                            onclick="addExtraRow()">
-                            <i class="ph ph-plus-circle"></i> Add Extra
-                        </button>
+                        <div style="display:flex; gap:8px; align-items:center; flex-wrap:wrap;">
+                            <button type="button" id="btn_create_new_extra" class="search-btn"
+                                style="display: none; padding: 6px 12px; font-size: 0.82rem; background:#0f766e;"
+                                onclick="openCreateExtraModal()">
+                                <i class="ph ph-plus"></i> New Extra
+                            </button>
+                            <button type="button" id="btn_add_extra_row" class="search-btn"
+                                style="display: none; padding: 6px 14px; font-size: 0.82rem; background:#475569;"
+                                onclick="addExtraRow()">
+                                <i class="ph ph-plus-circle"></i> Add Extra
+                            </button>
+                        </div>
                     </div>
                     <div id="extra_rows_container" style="display: none;">
                         <!-- Dynamic extra rows with remarks and line total -->
@@ -1403,6 +1410,61 @@
                 <button type="submit" class="search-btn"
                     style="width:100%; padding:12px; justify-content:center; background:#0284c7;">
                     <i class="ph-bold ph-arrow-right"></i> Proceed to Invoice
+                </button>
+            </form>
+        </div>
+    </div>
+</div>
+
+<!-- Modal: Today's Queue -->
+<div id="todayQueueModal" class="modal-overlay">
+    <div class="modal-dialog" style="max-width: 640px; max-height: 85vh; display:flex; flex-direction:column;">
+        <div class="modal-header">
+            <h4><i class="ph-bold ph-queue" style="color:var(--primary-navy);"></i> Today's Queue</h4>
+            <button type="button" class="modal-close" onclick="closeModal('todayQueueModal')">&times;</button>
+        </div>
+        <div class="modal-body" style="display:flex; flex-direction:column; gap:12px; overflow:hidden; flex:1;">
+            <div style="display:flex; gap:8px; align-items:center; flex-wrap:wrap;">
+                <input type="text" id="today_queue_search_input" class="form-control" style="flex:1;"
+                    placeholder="Search vehicle number, customer name, or phone..."
+                    oninput="renderTodayQueueList()">
+                <button type="button" class="search-btn" style="padding:8px 12px; margin:0; background:#475569;" onclick="openTodayQueueModal()">
+                    <i class="ph ph-arrows-clockwise"></i>
+                </button>
+            </div>
+            <div id="today_queue_counts" style="display:flex; gap:8px; flex-wrap:wrap; font-size:0.82rem;"></div>
+            <div id="today_queue_list" style="overflow-y:auto; flex:1; border:1px solid #e2e8f0; border-radius:10px; padding:10px; background:#f8fafc;"></div>
+        </div>
+    </div>
+</div>
+
+<!-- Modal: Create New Extra -->
+<div id="createExtraModal" class="modal-overlay">
+    <div class="modal-dialog" style="max-width: 440px;">
+        <div class="modal-header">
+            <h4><i class="ph ph-tag" style="color:#0f766e;"></i> Create New Extra</h4>
+            <button type="button" class="modal-close" onclick="closeModal('createExtraModal')">&times;</button>
+        </div>
+        <div class="modal-body">
+            <form id="create_extra_form" onsubmit="submitCreateExtra(event)">
+                <div class="form-group" style="margin-bottom:14px;">
+                    <label>Service Category <span style="color:#94a3b8; font-weight:400;">(Optional)</span></label>
+                    <select id="new_extra_category_select" class="form-control">
+                        <option value="">None / General</option>
+                        {% for st in service_types %}
+                        <option value="{{ st.id }}">{{ st.name }}</option>
+                        {% endfor %}
+                    </select>
+                </div>
+                <div class="form-group" style="margin-bottom:14px;">
+                    <label>Extra Name *</label>
+                    <input type="text" id="new_extra_name_input" class="form-control" required
+                        placeholder="e.g. Underbody Coating / Special Foam">
+                </div>
+                <div id="create_extra_error" style="display:none; color:#b91c1c; font-size:0.85rem; margin-bottom:12px;"></div>
+                <button type="submit" id="btn_submit_create_extra" class="search-btn"
+                    style="width:100%; justify-content:center; padding:11px; background:#0f766e;">
+                    <i class="ph ph-check-circle"></i> Create & Add to Invoice
                 </button>
             </form>
         </div>
@@ -4055,15 +4117,18 @@
     function toggleExtrasCard(checkbox) {
         const container = document.getElementById('extra_rows_container');
         const addBtn = document.getElementById('btn_add_extra_row');
+        const createBtn = document.getElementById('btn_create_new_extra');
         if (checkbox.checked) {
             container.style.display = 'block';
             addBtn.style.display = 'inline-flex';
+            if (createBtn) createBtn.style.display = 'inline-flex';
             if (container.children.length === 0) {
                 addExtraRow();
             }
         } else {
             container.style.display = 'none';
             addBtn.style.display = 'none';
+            if (createBtn) createBtn.style.display = 'none';
         }
         calculateTotals();
     }
@@ -5413,6 +5478,175 @@
                 calculateTotals();
             }
         );
+    }
+
+    let todayQueueItemsCache = [];
+
+    function openTodayQueueModal() {
+        const modal = document.getElementById('todayQueueModal');
+        const listEl = document.getElementById('today_queue_list');
+        const countsEl = document.getElementById('today_queue_counts');
+        const searchEl = document.getElementById('today_queue_search_input');
+        if (searchEl) searchEl.value = '';
+        if (countsEl) countsEl.innerHTML = '';
+        if (listEl) listEl.innerHTML = '<div style="text-align:center; padding:30px; color:#64748b;">Loading Today\'s Queue...</div>';
+        modal.classList.add('active');
+
+        const branchId = document.getElementById('branch_select')?.value || '';
+        const url = `/api/new-job/today-queue/${branchId ? '?branch_id=' + encodeURIComponent(branchId) : ''}`;
+        fetch(url)
+            .then(r => r.json())
+            .then(data => {
+                if (!data.success) {
+                    listEl.innerHTML = `<div style="text-align:center; padding:24px; color:#b91c1c;">${escapeHtml(data.message || 'Failed to load queue')}</div>`;
+                    return;
+                }
+                todayQueueItemsCache = data.items || [];
+                countsEl.innerHTML = `
+                    <span style="padding:4px 10px; border-radius:999px; background:#fef3c7; color:#92400e; font-weight:700;">Pending: ${data.pending_count || 0}</span>
+                    <span style="padding:4px 10px; border-radius:999px; background:#dcfce7; color:#166534; font-weight:700;">Invoiced: ${data.invoiced_count || 0}</span>
+                `;
+                renderTodayQueueList();
+            })
+            .catch(() => {
+                listEl.innerHTML = '<div style="text-align:center; padding:24px; color:#b91c1c;">Network error loading queue.</div>';
+            });
+    }
+
+    function renderTodayQueueList() {
+        const listEl = document.getElementById('today_queue_list');
+        const q = (document.getElementById('today_queue_search_input')?.value || '').trim().toLowerCase();
+        const filtered = todayQueueItemsCache.filter(item => {
+            if (!q) return true;
+            const vNo = (item.vehicle?.no || '').toLowerCase();
+            const cName = (item.customer?.name || '').toLowerCase();
+            const cPhone = (item.customer?.phone || '').toLowerCase();
+            return vNo.includes(q) || cName.includes(q) || cPhone.includes(q);
+        });
+
+        if (filtered.length === 0) {
+            listEl.innerHTML = '<div style="text-align:center; padding:30px; color:#64748b;">No vehicles found for today.</div>';
+            return;
+        }
+
+        listEl.innerHTML = '';
+        filtered.forEach(item => {
+            const v = item.vehicle || {};
+            const c = item.customer || {};
+            const invoiced = Boolean(item.is_invoiced_today);
+            const card = document.createElement('div');
+            card.style.cssText = invoiced
+                ? 'background:#dcfce7; border:1.5px solid #22c55e; border-radius:10px; padding:12px 14px; margin-bottom:10px; cursor:pointer; display:flex; justify-content:space-between; align-items:center; gap:10px;'
+                : 'background:#ffffff; border:1.5px solid #e2e8f0; border-radius:10px; padding:12px 14px; margin-bottom:10px; cursor:pointer; display:flex; justify-content:space-between; align-items:center; gap:10px;';
+            card.onclick = () => selectTodayQueueVehicle(item);
+
+            const statusBadge = invoiced
+                ? `<span style="background:#16a34a; color:#fff; font-size:0.75rem; font-weight:700; padding:3px 8px; border-radius:999px;">Invoiced • ${escapeHtml(item.invoice_number || '')}</span>`
+                : `<span style="background:#fef3c7; color:#92400e; font-size:0.75rem; font-weight:700; padding:3px 8px; border-radius:999px;">Pending Invoice</span>`;
+
+            card.innerHTML = `
+                <div style="min-width:0; flex:1;">
+                    <div style="display:flex; align-items:center; gap:8px; flex-wrap:wrap; margin-bottom:4px;">
+                        <strong style="font-size:1rem; color:#0f172a;">${escapeHtml(v.no || '')}</strong>
+                        <span style="font-size:0.78rem; color:#475569; background:rgba(15,23,42,0.06); padding:2px 7px; border-radius:6px;">${escapeHtml(v.type || '')}</span>
+                        ${statusBadge}
+                    </div>
+                    <div style="font-size:0.84rem; color:#334155;">
+                        <strong>${escapeHtml(c.name || '')}</strong> • ${escapeHtml(c.phone || '')}${item.time_display ? ' • ' + escapeHtml(item.time_display) : ''}
+                    </div>
+                </div>
+                <div style="color:${invoiced ? '#15803d' : '#1e3a8a'}; font-weight:700; font-size:0.85rem; white-space:nowrap;">
+                    Create Invoice →
+                </div>
+            `;
+            listEl.appendChild(card);
+        });
+    }
+
+    function selectTodayQueueVehicle(item) {
+        closeModal('todayQueueModal');
+        const branchId = document.getElementById('branch_select')?.value || item.customer?.branch_id || '';
+        if (item.customer?.id && item.vehicle?.id) {
+            loadDirectCustomerAndVehicle(item.customer.id, item.vehicle.id, branchId);
+        }
+    }
+
+    function openCreateExtraModal() {
+        document.getElementById('new_extra_name_input').value = '';
+        document.getElementById('new_extra_category_select').value = '';
+        const err = document.getElementById('create_extra_error');
+        err.style.display = 'none';
+        err.innerText = '';
+        document.getElementById('createExtraModal').classList.add('active');
+        setTimeout(() => document.getElementById('new_extra_name_input').focus(), 80);
+    }
+
+    function submitCreateExtra(e) {
+        e.preventDefault();
+        const name = (document.getElementById('new_extra_name_input').value || '').trim();
+        const catId = document.getElementById('new_extra_category_select').value || '';
+        const branchId = document.getElementById('selected_branch_id_hidden')?.value || document.getElementById('branch_select')?.value || '';
+        const errEl = document.getElementById('create_extra_error');
+        const btn = document.getElementById('btn_submit_create_extra');
+        if (!name) return;
+
+        btn.disabled = true;
+        errEl.style.display = 'none';
+        fetch('/api/extras/create/', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ name: name, service_type_id: catId || null, branch_id: branchId || null }),
+        })
+        .then(r => r.json())
+        .then(data => {
+            btn.disabled = false;
+            if (!data.success || !data.extra) {
+                errEl.innerText = data.message || 'Failed to create extra';
+                errEl.style.display = 'block';
+                return;
+            }
+            const created = data.extra;
+            const newItem = { id: String(created.id), name: created.name, rate: 0 };
+            extras.push(newItem);
+
+            // Refresh options in all existing extra dropdowns
+            document.querySelectorAll('#extra_rows_container .extra-select').forEach(sel => {
+                const opt = document.createElement('option');
+                opt.value = newItem.id;
+                opt.setAttribute('data-rate', '0');
+                opt.textContent = `${newItem.name} (${CURRENCY}0)`;
+                sel.appendChild(opt);
+            });
+
+            // Reuse empty first row if present, else add a new row and select the created extra
+            const chk = document.getElementById('add_extras_checkbox');
+            if (chk && !chk.checked) {
+                chk.checked = true;
+                toggleExtrasCard(chk);
+            }
+            let targetRow = null;
+            document.querySelectorAll('#extra_rows_container .service-row-card').forEach(r => {
+                const sel = r.querySelector('.extra-select');
+                if (!targetRow && sel && !sel.value) targetRow = r;
+            });
+            if (!targetRow) {
+                addExtraRow();
+                targetRow = document.querySelector('#extra_rows_container .service-row-card:last-child');
+            }
+            if (targetRow) {
+                const sel = targetRow.querySelector('.extra-select');
+                if (sel) {
+                    sel.value = newItem.id;
+                    onExtraSelected(targetRow.id);
+                }
+            }
+            closeModal('createExtraModal');
+        })
+        .catch(() => {
+            btn.disabled = false;
+            errEl.innerText = 'Network error creating extra item.';
+            errEl.style.display = 'block';
+        });
     }
 
     document.addEventListener('DOMContentLoaded', function () {
