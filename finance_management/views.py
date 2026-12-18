@@ -648,7 +648,9 @@ def api_list_invoices(request):
                 'show_vehicle_wheel_type': branch_cust.show_vehicle_wheel_type if branch_cust else True,
                 'show_vehicle_emission_std': branch_cust.show_vehicle_emission_std if branch_cust else True,
                 'show_vehicle_odometer': branch_cust.show_vehicle_odometer if branch_cust else True,
+                'show_google_review_qr': bool(branch_cust.show_google_review_qr) if branch_cust else False,
                 'google_review_url': (branch_cust.google_review_url or '') if branch_cust else '',
+                'show_footer_thankyou': bool(branch_cust.show_footer_thankyou) if branch_cust else False,
                 'pdf_header_name_mode': (branch_cust.pdf_header_name_mode or 'business_name') if branch_cust else 'business_name',
                 'pdf_footer_terms': (branch_cust.pdf_footer_terms or '') if branch_cust else '',
                 'pdf_footer_terms_arabic': (branch_cust.pdf_footer_terms_arabic or '') if branch_cust else '',
@@ -2675,7 +2677,9 @@ def generate_invoice_pdf_file(invoice, base_url):
     pdf_footer_terms = (getattr(customisation, 'pdf_footer_terms', None) or '').strip() if customisation else ''
     pdf_footer_terms_arabic = (getattr(customisation, 'pdf_footer_terms_arabic', None) or '').strip() if customisation else ''
     enable_invoice_signatures = bool(getattr(customisation, 'enable_invoice_signatures', False)) if customisation else False
-    google_review_url = (getattr(customisation, 'google_review_url', None) or '').strip() if customisation else ''
+    show_footer_thankyou = bool(getattr(customisation, 'show_footer_thankyou', False)) if customisation else False
+    show_google_review_qr = bool(getattr(customisation, 'show_google_review_qr', False)) if customisation else False
+    google_review_url = (getattr(customisation, 'google_review_url', None) or '').strip() if (customisation and show_google_review_qr) else ''
     google_review_qr_data_uri = _build_qr_data_uri(google_review_url) if google_review_url else ''
 
     context = {
@@ -2694,6 +2698,8 @@ def generate_invoice_pdf_file(invoice, base_url):
         'pdf_footer_terms': pdf_footer_terms,
         'pdf_footer_terms_arabic': pdf_footer_terms_arabic,
         'enable_invoice_signatures': enable_invoice_signatures,
+        'show_footer_thankyou': show_footer_thankyou,
+        'show_google_review_qr': show_google_review_qr,
         'google_review_url': google_review_url,
         'google_review_qr_data_uri': google_review_qr_data_uri,
     }
@@ -5788,7 +5794,9 @@ def invoice_customisation_manage(request, branch_id):
             'oil_change_reminder_required': True,
             'allow_negative_stock': False,
             'show_odometer_next_km': False,
+            'show_google_review_qr': False,
             'google_review_url': None,
+            'show_footer_thankyou': False,
             'pdf_header_name_mode': 'business_name',
             'pdf_footer_terms': '',
             'pdf_footer_terms_arabic': '',
@@ -5818,7 +5826,9 @@ def invoice_customisation_manage(request, branch_id):
         customisation.oil_change_reminder_required = (request.POST.get('oil_change_reminder_required') == 'on')
         customisation.allow_negative_stock = (request.POST.get('allow_negative_stock') == 'on')
         customisation.show_odometer_next_km = (request.POST.get('show_odometer_next_km') == 'on')
+        customisation.show_google_review_qr = (request.POST.get('show_google_review_qr') == 'on')
         customisation.google_review_url = (request.POST.get('google_review_url') or '').strip() or None
+        customisation.show_footer_thankyou = (request.POST.get('show_footer_thankyou') == 'on')
         header_mode = (request.POST.get('pdf_header_name_mode') or 'business_name').strip()
         customisation.pdf_header_name_mode = header_mode if header_mode in ('business_name', 'regional_name') else 'business_name'
         customisation.pdf_footer_terms = (request.POST.get('pdf_footer_terms') or '').strip() or None

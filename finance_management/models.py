@@ -271,11 +271,19 @@ class BranchInvoiceCustomisation(BaseModel):
         default=False,
         help_text="Show Service Odometer and Next Service Due KM in Invoice PDF"
     )
+    show_google_review_qr = models.BooleanField(
+        default=False,
+        help_text="Show Google Review QR code in Invoice PDF footer"
+    )
     google_review_url = models.URLField(
         max_length=500,
         blank=True,
         null=True,
         help_text="Google Review URL to display as a scannable QR code in Invoice PDFs"
+    )
+    show_footer_thankyou = models.BooleanField(
+        default=False,
+        help_text="Show 'Thank you for choosing ...' message in Invoice PDF footer"
     )
     pdf_header_name_mode = models.CharField(
         max_length=20,

@@ -417,6 +417,18 @@
             <i class="ph ph-qr-code" style="color: #2563eb; font-size: 1.15rem;"></i> Google Review QR Code (Invoice PDF)
         </div>
 
+        <div class="switch-toggle-card" style="margin-bottom: 14px;">
+            <div style="flex: 1;">
+                <div style="display: flex; align-items: center; gap: 8px; margin-bottom: 4px; flex-wrap: wrap;">
+                    <span style="font-size: 0.95rem; font-weight: 600; color: #1e293b;">Show Google Review QR Code (Invoice PDF)</span>
+                </div>
+            </div>
+            <label class="switch">
+                <input type="checkbox" name="show_google_review_qr" id="show_google_review_qr" {% if customisation.show_google_review_qr %}checked{% endif %}>
+                <span class="slider"></span>
+            </label>
+        </div>
+
         <div class="switch-toggle-card" style="display: block;">
             <div style="display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 10px; flex-wrap: wrap;">
                 <span style="font-size: 0.95rem; font-weight: 600; color: #1e293b;">Google Review Link</span>
@@ -485,6 +497,18 @@
                 style="text-align: right;"
                 placeholder="أدخل الشروط والأحكام أو ملاحظات التذييل بالعربية..."
             >{{ customisation.pdf_footer_terms_arabic|default:'' }}</textarea>
+        </div>
+
+        <div class="switch-toggle-card">
+            <div style="flex: 1;">
+                <div style="display: flex; align-items: center; gap: 8px; margin-bottom: 4px; flex-wrap: wrap;">
+                    <span style="font-size: 0.95rem; font-weight: 600; color: #1e293b;">Show Footer &ldquo;Thank you&rdquo; Message (Invoice PDF)</span>
+                </div>
+            </div>
+            <label class="switch">
+                <input type="checkbox" name="show_footer_thankyou" id="show_footer_thankyou" {% if customisation.show_footer_thankyou %}checked{% endif %}>
+                <span class="slider"></span>
+            </label>
         </div>
 
         <div class="switch-toggle-card">
