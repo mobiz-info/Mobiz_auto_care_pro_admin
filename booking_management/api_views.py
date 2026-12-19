@@ -211,43 +211,54 @@ def clean_whatsapp_number(number):
     """
     if not number:
         return None
+    raw_str = str(number).strip()
+    explicit_plus = raw_str.startswith('+')
+
     # Remove all non-digit characters (including the leading +)
-    digits = ''.join(filter(str.isdigit, str(number).strip()))
+    digits = ''.join(filter(str.isdigit, raw_str))
     if not digits:
         return None
     # Strip a single leading 0 (local dialing prefix used in some countries)
     if digits.startswith('0') and len(digits) > 7:
         digits = digits[1:]
 
-    # Check if number already starts with known international dial codes
+    if explicit_plus:
+        return digits if len(digits) >= 7 else None
+
+    # Protect 10-digit Indian local mobile numbers before checking international codes
+    # (prevents Indian numbers like 9689123456 or 7012345678 from matching 968/7)
+    if len(digits) == 10 and digits[0] in ('6', '7', '8', '9'):
+        return '91' + digits
+
+    # Known international dial codes with minimum E.164 total digit lengths
     known_dial_codes = [
-        '974', # Qatar
-        '971', # UAE
-        '966', # Saudi Arabia
-        '965', # Kuwait
-        '968', # Oman
-        '973', # Bahrain
-        '233', # Ghana
-        '229', # Benin
-        '225', # Ivory Coast
-        '84',  # Vietnam
-        '66',  # Thailand
-        '7',   # Russia
-        '86',  # China
-        '1',   # USA / UK
-        '44',  # UK
-        '91',  # India
+        ('974', 11),  # Qatar
+        ('971', 12),  # UAE
+        ('966', 12),  # Saudi Arabia
+        ('965', 11),  # Kuwait
+        ('968', 11),  # Oman
+        ('973', 11),  # Bahrain
+        ('233', 12),  # Ghana
+        ('229', 11),  # Benin
+        ('225', 11),  # Ivory Coast
+        ('880', 13),  # Bangladesh
+        ('977', 13),  # Nepal
+        ('84', 11),   # Vietnam
+        ('66', 11),   # Thailand
+        ('86', 12),   # China
+        ('91', 12),   # India
+        ('92', 12),   # Pakistan
+        ('94', 11),   # Sri Lanka
+        ('44', 11),   # UK
+        ('65', 10),   # Singapore
+        ('60', 11),   # Malaysia
+        ('7', 11),    # Russia
+        ('1', 11),    # USA / Canada
     ]
 
-    has_country_code = False
-    for code in known_dial_codes:
-        if digits.startswith(code) and len(digits) > len(code) + 4:
-            has_country_code = True
-            break
-
-    # Only default to 91 if no international country code is detected and it's a 10-digit number
-    if not has_country_code and len(digits) == 10 and digits[0] in ('6', '7', '8', '9'):
-        digits = '91' + digits
+    for code, min_len in known_dial_codes:
+        if digits.startswith(code) and len(digits) >= min_len:
+            return digits
 
     # Reject obviously invalid numbers (anything shorter than 7 digits is not a real phone)
     if len(digits) < 7:
