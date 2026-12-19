@@ -10404,15 +10404,15 @@ def api_create_purchase_invoice(request):
 
         data = json.loads(request.body)
         supplier_id = data.get('supplier_id')
-        purchase_inv_number = data.get('purchase_inv_number')
+        purchase_inv_number = (data.get('purchase_inv_number') or '').strip()
         invoice_date = data.get('invoice_date')
         purchase_type = data.get('purchase_type', 'CASH')
         payment_mode = data.get('payment_mode', 'CASH')
         amount_paid = Decimal(str(data.get('amount_paid', 0) or 0))
         items_data = data.get('items', [])
 
-        if not supplier_id or not purchase_inv_number or not invoice_date or not items_data:
-            return JsonResponse({'success': False, 'message': 'supplier_id, purchase_inv_number, invoice_date, and items are required'}, status=400)
+        if not supplier_id or not invoice_date or not items_data:
+            return JsonResponse({'success': False, 'message': 'supplier_id, invoice_date, and items are required'}, status=400)
 
         company = getattr(getattr(user, 'profile', None), 'company', None)
         if not company:

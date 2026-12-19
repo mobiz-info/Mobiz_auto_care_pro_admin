@@ -670,7 +670,7 @@
             <div class="app-card-title">
                 <i class="ph ph-magnifying-glass"></i> New Job - Customer & Vehicle Search
             </div>
-            <button type="button" class="search-btn" style="background: #0f172a; padding: 8px 16px; font-size: 0.85rem; margin: 0;" onclick="openTodayQueueModal()">
+            <button type="button" class="search-btn" style="background: linear-gradient(135deg, #0f766e, #0284c7); padding: 9px 18px; font-size: 0.85rem; margin: 0; border-radius: 999px; box-shadow: 0 3px 10px rgba(2,132,199,0.22);" onclick="openTodayQueueModal()">
                 <i class="ph-bold ph-queue"></i> Today's Queue
             </button>
         </div>
@@ -5481,12 +5481,14 @@
     }
 
     let todayQueueItemsCache = [];
+    let todayQueueFilter = 'all';
 
     function openTodayQueueModal() {
         const modal = document.getElementById('todayQueueModal');
         const listEl = document.getElementById('today_queue_list');
         const countsEl = document.getElementById('today_queue_counts');
         const searchEl = document.getElementById('today_queue_search_input');
+        todayQueueFilter = 'all';
         if (searchEl) searchEl.value = '';
         if (countsEl) countsEl.innerHTML = '';
         if (listEl) listEl.innerHTML = '<div style="text-align:center; padding:30px; color:#64748b;">Loading Today\'s Queue...</div>';
@@ -5502,10 +5504,7 @@
                     return;
                 }
                 todayQueueItemsCache = data.items || [];
-                countsEl.innerHTML = `
-                    <span style="padding:4px 10px; border-radius:999px; background:#fef3c7; color:#92400e; font-weight:700;">Pending: ${data.pending_count || 0}</span>
-                    <span style="padding:4px 10px; border-radius:999px; background:#dcfce7; color:#166534; font-weight:700;">Invoiced: ${data.invoiced_count || 0}</span>
-                `;
+                renderTodayQueueTabs(data.total_count || todayQueueItemsCache.length, data.pending_count || 0, data.invoiced_count || 0);
                 renderTodayQueueList();
             })
             .catch(() => {
@@ -5513,10 +5512,33 @@
             });
     }
 
+    function setTodayQueueFilter(f) {
+        todayQueueFilter = f;
+        const pendingCnt = todayQueueItemsCache.filter(i => !i.is_invoiced_today).length;
+        const invCnt = todayQueueItemsCache.filter(i => i.is_invoiced_today).length;
+        renderTodayQueueTabs(todayQueueItemsCache.length, pendingCnt, invCnt);
+        renderTodayQueueList();
+    }
+
+    function renderTodayQueueTabs(totalCnt, pendingCnt, invCnt) {
+        const countsEl = document.getElementById('today_queue_counts');
+        if (!countsEl) return;
+        const tabBtn = (key, label, color) => {
+            const active = todayQueueFilter === key;
+            return `<button type="button" onclick="setTodayQueueFilter('${key}')" style="flex:1; padding:7px 10px; border-radius:9px; font-weight:700; font-size:0.8rem; cursor:pointer; border:1px solid ${active ? color : '#e2e8f0'}; background:${active ? color : '#fff'}; color:${active ? '#fff' : '#475569'};">${label}</button>`;
+        };
+        countsEl.style.width = '100%';
+        countsEl.innerHTML = tabBtn('all', `All (${totalCnt})`, '#000080')
+            + tabBtn('pending', `Pending (${pendingCnt})`, '#d97706')
+            + tabBtn('invoiced', `Invoiced (${invCnt})`, '#16a34a');
+    }
+
     function renderTodayQueueList() {
         const listEl = document.getElementById('today_queue_list');
         const q = (document.getElementById('today_queue_search_input')?.value || '').trim().toLowerCase();
         const filtered = todayQueueItemsCache.filter(item => {
+            if (todayQueueFilter === 'pending' && item.is_invoiced_today) return false;
+            if (todayQueueFilter === 'invoiced' && !item.is_invoiced_today) return false;
             if (!q) return true;
             const vNo = (item.vehicle?.no || '').toLowerCase();
             const cName = (item.customer?.name || '').toLowerCase();
@@ -5530,37 +5552,53 @@
         }
 
         listEl.innerHTML = '';
-        filtered.forEach(item => {
-            const v = item.vehicle || {};
-            const c = item.customer || {};
-            const invoiced = Boolean(item.is_invoiced_today);
-            const card = document.createElement('div');
-            card.style.cssText = invoiced
-                ? 'background:#dcfce7; border:1.5px solid #22c55e; border-radius:10px; padding:12px 14px; margin-bottom:10px; cursor:pointer; display:flex; justify-content:space-between; align-items:center; gap:10px;'
-                : 'background:#ffffff; border:1.5px solid #e2e8f0; border-radius:10px; padding:12px 14px; margin-bottom:10px; cursor:pointer; display:flex; justify-content:space-between; align-items:center; gap:10px;';
-            card.onclick = () => selectTodayQueueVehicle(item);
+        const pendingList = filtered.filter(i => !i.is_invoiced_today);
+        const invoicedList = filtered.filter(i => i.is_invoiced_today);
 
-            const statusBadge = invoiced
-                ? `<span style="background:#16a34a; color:#fff; font-size:0.75rem; font-weight:700; padding:3px 8px; border-radius:999px;">Invoiced • ${escapeHtml(item.invoice_number || '')}</span>`
-                : `<span style="background:#fef3c7; color:#92400e; font-size:0.75rem; font-weight:700; padding:3px 8px; border-radius:999px;">Pending Invoice</span>`;
+        const appendSection = (title, color, arr) => {
+            if (!arr.length) return;
+            const hdr = document.createElement('div');
+            hdr.style.cssText = `font-size:0.74rem; font-weight:800; letter-spacing:0.5px; color:${color}; margin:6px 2px 8px;`;
+            hdr.innerText = `${title} (${arr.length})`;
+            listEl.appendChild(hdr);
 
-            card.innerHTML = `
-                <div style="min-width:0; flex:1;">
-                    <div style="display:flex; align-items:center; gap:8px; flex-wrap:wrap; margin-bottom:4px;">
-                        <strong style="font-size:1rem; color:#0f172a;">${escapeHtml(v.no || '')}</strong>
-                        <span style="font-size:0.78rem; color:#475569; background:rgba(15,23,42,0.06); padding:2px 7px; border-radius:6px;">${escapeHtml(v.type || '')}</span>
-                        ${statusBadge}
+            arr.forEach(item => {
+                const v = item.vehicle || {};
+                const c = item.customer || {};
+                const invoiced = Boolean(item.is_invoiced_today);
+                const card = document.createElement('div');
+                card.style.cssText = invoiced
+                    ? 'background:#f0fdf4; border:1px solid #bbf7d0; border-left:4.5px solid #16a34a; border-radius:10px; padding:11px 14px; margin-bottom:9px; cursor:pointer; display:flex; justify-content:space-between; align-items:center; gap:10px; box-shadow:0 2px 6px rgba(15,23,42,0.04);'
+                    : 'background:#ffffff; border:1px solid #e2e8f0; border-left:4.5px solid #f59e0b; border-radius:10px; padding:11px 14px; margin-bottom:9px; cursor:pointer; display:flex; justify-content:space-between; align-items:center; gap:10px; box-shadow:0 2px 6px rgba(15,23,42,0.04);';
+                card.onclick = () => selectTodayQueueVehicle(item);
+
+                const statusBadge = invoiced
+                    ? `<span style="background:#16a34a; color:#fff; font-size:0.74rem; font-weight:700; padding:3px 8px; border-radius:999px;">✓ ${escapeHtml(item.invoice_number || 'Invoiced')}</span>`
+                    : `<span style="background:#fef3c7; color:#b45309; font-size:0.74rem; font-weight:700; padding:3px 8px; border-radius:999px;">Pending</span>`;
+
+                card.innerHTML = `
+                    <div style="min-width:0; flex:1;">
+                        <div style="display:flex; align-items:center; gap:8px; flex-wrap:wrap; margin-bottom:5px;">
+                            <span style="font-size:0.95rem; font-weight:800; color:${invoiced ? '#14532d' : '#1e3a8a'}; background:${invoiced ? '#dcfce7' : '#eef2ff'}; padding:2px 8px; border-radius:6px;">${escapeHtml(v.no || '')}</span>
+                            ${statusBadge}
+                        </div>
+                        <div style="font-size:0.84rem; color:#1e293b; font-weight:600;">
+                            ${escapeHtml(c.name || '')} • ${escapeHtml(c.phone || '')}
+                        </div>
+                        <div style="font-size:0.77rem; color:${invoiced ? '#15803d' : '#64748b'}; margin-top:2px;">
+                            ${escapeHtml(v.type || '')}${item.time_display ? ' • ' + escapeHtml(item.time_display) : ''}
+                        </div>
                     </div>
-                    <div style="font-size:0.84rem; color:#334155;">
-                        <strong>${escapeHtml(c.name || '')}</strong> • ${escapeHtml(c.phone || '')}${item.time_display ? ' • ' + escapeHtml(item.time_display) : ''}
+                    <div style="background:${invoiced ? 'rgba(22,163,74,0.12)' : 'rgba(0,0,128,0.08)'}; color:${invoiced ? '#15803d' : '#1e3a8a'}; padding:6px 10px; border-radius:8px; font-weight:700; font-size:0.82rem; white-space:nowrap;">
+                        Invoice →
                     </div>
-                </div>
-                <div style="color:${invoiced ? '#15803d' : '#1e3a8a'}; font-weight:700; font-size:0.85rem; white-space:nowrap;">
-                    Create Invoice →
-                </div>
-            `;
-            listEl.appendChild(card);
-        });
+                `;
+                listEl.appendChild(card);
+            });
+        };
+
+        appendSection('WAITING FOR INVOICE', '#b45309', pendingList);
+        appendSection('INVOICED TODAY', '#15803d', invoicedList);
     }
 
     function selectTodayQueueVehicle(item) {

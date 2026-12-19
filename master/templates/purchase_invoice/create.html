@@ -230,6 +230,7 @@
                         style="font-size:0.8rem; font-weight:600; color:#475569; margin-bottom:4px; display:block;">Big
                         Unit</label>
                     <select id="input_big_unit" class="grid-input">
+                        <option value="">-- None --</option>
                         <option value="Box">Box</option>
                         <option value="Barrel">Barrel</option>
                         <option value="Carton">Carton</option>
@@ -358,8 +359,8 @@
                     <label
                         style="font-size:0.85rem; font-weight:600; color:#475569; margin-bottom:4px; display:block;">Purchase
                         Inv Details (Invoice #)</label>
-                    <input type="text" name="purchase_inv_number" id="purchase_inv_number" class="grid-input" required
-                        placeholder="PINV-2026-001">
+                    <input type="text" name="purchase_inv_number" id="purchase_inv_number" class="grid-input"
+                        placeholder="Enter invoice # (optional)">
                 </div>
                 <div>
                     <label
@@ -446,7 +447,6 @@
 
     document.addEventListener('DOMContentLoaded', function () {
         document.getElementById('invoice_date').value = new Date().toISOString().split('T')[0];
-        document.getElementById('purchase_inv_number').value = 'PINV-' + Math.floor(100000 + Math.random() * 900000);
     });
 
     function updateSupplierSummary() {
@@ -490,7 +490,10 @@
 
         if (opt && opt.value) {
             document.getElementById('input_rate').value = '0.00';
-            document.getElementById('input_big_unit').value = opt.dataset.mainunit || 'Box';
+            const bigUnitSel = document.getElementById('input_big_unit');
+            const mUnit = (opt.dataset.mainunit || '').trim();
+            const hasOpt = Array.from(bigUnitSel.options).some(o => o.value === mUnit);
+            bigUnitSel.value = hasOpt ? mUnit : '';
             document.getElementById('input_base_unit').value = opt.dataset.baseunit || 'Piece';
             document.getElementById('input_conv_count').value = opt.dataset.conv || '1';
             document.getElementById('input_tax_pct').value = parseFloat(opt.dataset.tax || 0).toFixed(2);
@@ -501,6 +504,7 @@
 
     function resetItemInputs() {
         document.getElementById('input_qty').value = '1';
+        document.getElementById('input_big_unit').value = '';
         document.getElementById('input_rate').value = '0.00';
         document.getElementById('input_tax_pct').value = '0.00';
         document.getElementById('input_conv_count').value = '1';
@@ -562,7 +566,7 @@
             <td>${item.hsn || '-'}</td>
             <td style="text-align:right;">₹${item.rate.toFixed(2)}</td>
             <td style="text-align:right; font-weight:700;">${item.qty}</td>
-            <td>${item.main_unit}</td>
+            <td>${item.main_unit || '-'}</td>
             <td>${item.base_unit}</td>
             <td style="text-align:right; font-weight:700; color:#2563eb;">${item.tax}%</td>
             <td style="text-align:right; font-weight:700; color:#1e293b;">₹${item.total_including_tax.toFixed(2)}</td>

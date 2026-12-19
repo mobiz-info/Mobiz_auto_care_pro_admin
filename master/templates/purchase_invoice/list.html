@@ -59,7 +59,7 @@
                             <div style="width:32px;height:32px;border-radius:50%;background:#eff6ff;display:flex;align-items:center;justify-content:center;color:#2563eb;">
                                 <i class="ph-fill ph-receipt"></i>
                             </div>
-                            <strong style="color:#2563eb;">{{ inv.purchase_inv_number }}</strong>
+                            <strong style="color:#2563eb;">{{ inv.purchase_inv_number|default:"-" }}</strong>
                         </div>
                     </td>
 

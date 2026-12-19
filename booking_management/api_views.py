@@ -3411,6 +3411,75 @@ def api_send_ready_alert(request, booking_id):
 
 
 @csrf_exempt
+def _resolve_generic_msg_branch_company(user, data):
+    """Resolve (branch, company) for generic WhatsApp actions across branch admin, staff, and company admin."""
+    from client_management.models import Branch, Customer, CustomerVehicle
+    import re
+
+    company = getattr(getattr(user, 'profile', None), 'company', None)
+    role_name = getattr(getattr(getattr(user, 'profile', None), 'role', None), 'name', None)
+    managed_branch = getattr(user, 'managed_branch', None)
+    staff_prof = getattr(user, 'staff_profile', None)
+    staff_branch = getattr(staff_prof, 'branch', None) if staff_prof else None
+
+    if not company and managed_branch and managed_branch.company:
+        company = managed_branch.company
+    if not company and staff_branch and staff_branch.company:
+        company = staff_branch.company
+
+    branch = None
+    # 1. Fixed branch login (Branch Admin / Staff / Branch Manager)
+    if role_name == 'BRANCH_ADMIN':
+        branch = managed_branch or Branch.objects.filter(branch_admin=user, is_deleted=False).first()
+    elif staff_branch and role_name != 'COMPANY_ADMIN':
+        branch = staff_branch
+    elif managed_branch and role_name != 'COMPANY_ADMIN':
+        branch = managed_branch
+
+    # 2. Explicit branch_id selected in UI (e.g. Company Admin in New Job)
+    branch_id = str(data.get('branch_id') or '').strip()
+    if not branch and branch_id:
+        qs = Branch.objects.filter(id=branch_id, is_deleted=False)
+        if company:
+            qs = qs.filter(company=company)
+        branch = qs.first()
+
+    # 3. Customer branch lookup (explicit customer_id, or phone/vehicle fallback)
+    if not branch and company:
+        cust_id = str(data.get('customer_id') or '').strip()
+        cust = None
+        if cust_id:
+            cust = Customer.objects.select_related('branch').filter(
+                id=cust_id, company=company, is_deleted=False
+            ).first()
+        if not cust and data.get('phone'):
+            digits = re.sub(r'\D', '', str(data.get('phone') or ''))
+            if len(digits) >= 7:
+                cust = Customer.objects.select_related('branch').filter(
+                    Q(phone__endswith=digits[-10:]) | Q(whatsapp_number__endswith=digits[-10:]),
+                    company=company, is_deleted=False
+                ).first()
+        if not cust and data.get('vehicle_number'):
+            v_match = CustomerVehicle.objects.select_related('customer__branch').filter(
+                vehicle_number__iexact=str(data.get('vehicle_number')).replace(' ', ''),
+                customer__company=company, is_deleted=False
+            ).first()
+            if v_match:
+                cust = v_match.customer
+        if cust and cust.branch and not cust.branch.is_deleted:
+            branch = cust.branch
+
+    # 4. Final fallback: any fixed branch or first branch of company
+    if not branch:
+        branch = managed_branch or staff_branch
+    if not branch and company:
+        branch = Branch.objects.filter(company=company, is_deleted=False).first()
+
+    if not company and branch and branch.company:
+        company = branch.company
+    return branch, company
+
+
 def api_send_ready_alert_generic(request):
     """Trigger WhatsApp ready alert for a vehicle / customer without a specific booking."""
     if request.method != 'POST':
@@ -3426,12 +3495,8 @@ def api_send_ready_alert_generic(request):
         phone = data.get('phone', '')
         vehicle_number = data.get('vehicle_number', '')
         customer_name = data.get('customer_name', 'Customer')
-        
-        # Resolve branch and company
-        branch = getattr(user, 'managed_branch', None)
-        company = user.profile.company if hasattr(user, 'profile') and user.profile else None
-        if not company and branch and branch.company:
-            company = branch.company
+
+        branch, company = _resolve_generic_msg_branch_company(user, data)
 
         if not company:
             return JsonResponse({'success': False, 'message': 'Company profile not found'}, status=400)
@@ -3511,26 +3576,7 @@ def api_send_welcome_msg_generic(request):
         vehicle_number = data.get('vehicle_number', '')
         customer_name = data.get('customer_name', 'Customer')
         
-        # Resolve branch and company
-        branch = getattr(user, 'managed_branch', None)
-        company = user.profile.company if hasattr(user, 'profile') and user.profile else None
-
-        # If managed_branch not set (e.g. non-staff BRANCH_ADMIN via app login),
-        # look up the branch from the database using role
-        if not branch:
-            role = user.profile.role.name if hasattr(user, 'profile') and user.profile and user.profile.role else None
-            if role == 'BRANCH_ADMIN':
-                from client_management.models import Branch
-                branch = Branch.objects.filter(
-                    branch_admins=user, is_deleted=False
-                ).first()
-            if not branch and company:
-                # Fallback: first branch of the company
-                from client_management.models import Branch
-                branch = Branch.objects.filter(company=company, is_deleted=False).first()
-
-        if not company and branch and branch.company:
-            company = branch.company
+        branch, company = _resolve_generic_msg_branch_company(user, data)
 
         if not company:
             return JsonResponse({'success': False, 'message': 'Company profile not found'}, status=400)
@@ -3631,26 +3677,7 @@ def api_send_thanks_msg_generic(request):
         vehicle_number = data.get('vehicle_number', '')
         customer_name = data.get('customer_name', 'Customer')
         
-        # Resolve branch and company
-        branch = getattr(user, 'managed_branch', None)
-        company = user.profile.company if hasattr(user, 'profile') and user.profile else None
-
-        # If managed_branch not set (e.g. non-staff BRANCH_ADMIN via app login),
-        # look up the branch from the database using role
-        if not branch:
-            role = user.profile.role.name if hasattr(user, 'profile') and user.profile and user.profile.role else None
-            if role == 'BRANCH_ADMIN':
-                from client_management.models import Branch
-                branch = Branch.objects.filter(
-                    branch_admins=user, is_deleted=False
-                ).first()
-            if not branch and company:
-                # Fallback: first branch of the company
-                from client_management.models import Branch
-                branch = Branch.objects.filter(company=company, is_deleted=False).first()
-
-        if not company and branch and branch.company:
-            company = branch.company
+        branch, company = _resolve_generic_msg_branch_company(user, data)
 
         if not company:
             return JsonResponse({'success': False, 'message': 'Company profile not found'}, status=400)

@@ -3214,7 +3214,8 @@ def purchase_invoice_create(request):
         # Trigger Senior's 4-Way Auto System Sync!
         process_purchase_invoice_save(invoice, creator_user=request.user)
 
-        messages.success(request, f"Purchase Invoice #{inv_no} created & synchronized across Stock, Expense, & Payables!")
+        msg_label = f"Purchase Invoice #{inv_no}" if inv_no else "Purchase Invoice"
+        messages.success(request, f"{msg_label} created & synchronized across Stock, Expense, & Payables!")
         return redirect('purchase_invoice_list')
 
     from master.models import StockGroup
