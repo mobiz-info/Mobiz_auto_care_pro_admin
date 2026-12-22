@@ -675,12 +675,28 @@
                 <label style="font-size:0.85rem; font-weight:700; color:#374151; margin-bottom:6px; display:block;">
                     Payment Mode
                 </label>
-                <select name="payment_mode" class="filter-control" style="font-weight:600;">
+                <select name="payment_mode" id="collectPaymentModeSelect" class="filter-control" style="font-weight:600;" onchange="toggleCollectChequeFields()">
                     <option value="cash">Cash</option>
-                    <option value="card">Card / POS</option>
-                    <option value="upi">UPI / Online</option>
-                    <option value="bank_transfer">Bank Transfer</option>
+                    <option value="card">Card</option>
+                    <option value="digital_payments">Digital Payment</option>
+                    <option value="cheque">Cheque</option>
                 </select>
+            </div>
+
+            <!-- Cheque Details (shown only when Cheque is selected) -->
+            <div id="collectChequeFields" style="display:none; background:#f8fafc; border:1px solid #cbd5e1; border-radius:10px; padding:12px; margin-bottom:16px;">
+                <div class="form-group" style="margin-bottom:12px;">
+                    <label style="font-size:0.82rem; font-weight:700; color:#374151; margin-bottom:6px; display:block;">
+                        Cheque Number <span style="color:red;">*</span>
+                    </label>
+                    <input type="text" name="cheque_no" id="collectChequeNoInput" class="filter-control" placeholder="Enter cheque number...">
+                </div>
+                <div class="form-group" style="margin-bottom:0;">
+                    <label style="font-size:0.82rem; font-weight:700; color:#374151; margin-bottom:6px; display:block;">
+                        Cheque Date <span style="color:red;">*</span>
+                    </label>
+                    <input type="date" name="cheque_date" id="collectChequeDateInput" class="filter-control" style="font-weight:600;">
+                </div>
             </div>
 
             <!-- Remarks -->
@@ -774,11 +790,30 @@
             const today = new Date().toISOString().split('T')[0];
             dateInput.value = today;
         }
+        const modeSel = document.getElementById('collectPaymentModeSelect');
+        if (modeSel) modeSel.value = 'cash';
+        const chqNo = document.getElementById('collectChequeNoInput');
+        if (chqNo) chqNo.value = '';
+        const chqDate = document.getElementById('collectChequeDateInput');
+        if (chqDate) chqDate.value = new Date().toISOString().split('T')[0];
+        toggleCollectChequeFields();
 
         form.action = `/outstanding/collect/${invoiceId}/`;
 
         modal.style.display = 'flex';
         setTimeout(() => amountInput.focus(), 100);
+    }
+
+    function toggleCollectChequeFields() {
+        const modeSel = document.getElementById('collectPaymentModeSelect');
+        const box = document.getElementById('collectChequeFields');
+        const chqNo = document.getElementById('collectChequeNoInput');
+        const chqDate = document.getElementById('collectChequeDateInput');
+        if (!modeSel || !box) return;
+        const isCheque = modeSel.value === 'cheque';
+        box.style.display = isCheque ? 'block' : 'none';
+        if (chqNo) chqNo.required = isCheque;
+        if (chqDate) chqDate.required = isCheque;
     }
 
     function closeCollectModal() {

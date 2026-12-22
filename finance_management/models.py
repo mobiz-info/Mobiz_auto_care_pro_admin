@@ -79,6 +79,7 @@ class Receipt(BaseModel):
         ('cash', 'Cash'),
         ('card', 'Card'),
         ('digital_payments', 'Digital payments'),
+        ('cheque', 'Cheque'),
     )
 
     receipt_number = models.CharField(max_length=50, unique=True)

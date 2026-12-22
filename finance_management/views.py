@@ -250,6 +250,36 @@ def outstanding_list(request):
     return render(request, 'invoice/outstanding.html', context)
 
 
+def _parse_collection_payment_data(data):
+    """Extract & validate payment_mode + cheque_no + cheque_date for collection endpoints."""
+    from datetime import datetime
+    raw_mode = (data.get('payment_mode') or 'cash').strip().lower()
+    mode_aliases = {
+        'cash': 'cash',
+        'card': 'card',
+        'digital_payments': 'digital_payments',
+        'digital_payment': 'digital_payments',
+        'upi': 'digital_payments',
+        'bank_transfer': 'digital_payments',
+        'cheque': 'cheque',
+    }
+    payment_mode = mode_aliases.get(raw_mode, raw_mode)
+    cheque_no = None
+    cheque_date = None
+    if payment_mode == 'cheque':
+        cheque_no = (data.get('cheque_no') or data.get('cheque_number') or '').strip()
+        cheque_date_str = (data.get('cheque_date') or '').strip()
+        if not cheque_no:
+            return None, None, None, 'Cheque number is required for cheque payments.'
+        if not cheque_date_str:
+            return None, None, None, 'Cheque date is required for cheque payments.'
+        try:
+            cheque_date = datetime.strptime(cheque_date_str[:10], '%Y-%m-%d').date()
+        except ValueError:
+            return None, None, None, 'Invalid cheque date format. Use YYYY-MM-DD.'
+    return payment_mode, cheque_no, cheque_date, None
+
+
 @login_required
 def collect_payment(request, invoice_id):
     """Collect partial or full payment for an outstanding invoice and generate receipt."""
@@ -270,9 +300,14 @@ def collect_payment(request, invoice_id):
 
     if request.method == 'POST':
         amount_str = request.POST.get('amount', '0').strip()
-        payment_mode = request.POST.get('payment_mode', 'cash')
+        payment_mode, cheque_no, cheque_date, pay_err = _parse_collection_payment_data(request.POST)
         remarks = request.POST.get('remarks', 'Outstanding collection')
         collection_date_str = request.POST.get('collection_date') or request.POST.get('date')
+        if pay_err:
+            if request.headers.get('x-requested-with') == 'XMLHttpRequest':
+                return JsonResponse({'success': False, 'message': pay_err}, status=400)
+            messages.error(request, pay_err)
+            return redirect('outstanding_list')
         try:
             amount = Decimal(amount_str)
             outstanding = invoice.total - invoice.amount_collected
@@ -302,6 +337,8 @@ def collect_payment(request, invoice_id):
                     invoice=invoice,
                     amount=amount,
                     payment_mode=payment_mode,
+                    cheque_no=cheque_no,
+                    cheque_date=cheque_date,
                     remarks=remarks,
                 )
 
@@ -1148,6 +1185,10 @@ def api_collect_payment(request):
             if invoice.branch.company != user.profile.company:
                 return JsonResponse({'success': False, 'message': 'Access denied'}, status=403)
 
+        payment_mode, cheque_no, cheque_date, pay_err = _parse_collection_payment_data(data)
+        if pay_err:
+            return JsonResponse({'success': False, 'message': pay_err}, status=400)
+
         outstanding = invoice.total - invoice.amount_collected
         if amount <= 0:
             return JsonResponse({'success': False, 'message': 'Amount must be greater than 0'}, status=400)
@@ -1165,7 +1206,9 @@ def api_collect_payment(request):
             receipt_number=f"RCPT-{str(receipt_auto_id).zfill(5)}",
             invoice=invoice,
             amount=amount,
-            payment_mode=data.get('payment_mode') or 'cash',
+            payment_mode=payment_mode,
+            cheque_no=cheque_no,
+            cheque_date=cheque_date,
             remarks=data.get('remarks') or 'Outstanding collection',
         )
 
@@ -1192,6 +1235,9 @@ def api_collect_payment(request):
                 'id': str(receipt.id),
                 'receipt_number': receipt.receipt_number,
                 'amount': str(receipt.amount),
+                'payment_mode': receipt.payment_mode,
+                'cheque_no': receipt.cheque_no or '',
+                'cheque_date': str(receipt.cheque_date) if receipt.cheque_date else '',
             },
         })
 
@@ -1250,6 +1296,8 @@ def api_receipt_list(request):
             'time': receipt.created_at.strftime('%I:%M %p'),
             'amount': str(receipt.amount),
             'payment_mode': receipt.payment_mode,
+            'cheque_no': receipt.cheque_no or '',
+            'cheque_date': str(receipt.cheque_date) if receipt.cheque_date else '',
             'remarks': receipt.remarks or '',
             'invoice': {
                 'id': str(invoice.id),
@@ -1476,7 +1524,9 @@ def api_collect_customer_outstanding(request):
         data = json.loads(request.body)
         customer_id = data.get('customer_id')
         amount = Decimal(str(data.get('amount', 0)))
-        payment_mode = data.get('payment_mode') or 'cash'
+        payment_mode, cheque_no, cheque_date, pay_err = _parse_collection_payment_data(data)
+        if pay_err:
+            return JsonResponse({'success': False, 'message': pay_err}, status=400)
         remarks = data.get('remarks') or 'Bulk outstanding collection'
         collection_date_str = data.get('collection_date') or data.get('date')
 
@@ -1526,6 +1576,8 @@ def api_collect_customer_outstanding(request):
                     invoice=inv,
                     amount=payment_to_apply,
                     payment_mode=payment_mode,
+                    cheque_no=cheque_no,
+                    cheque_date=cheque_date,
                     remarks=remarks,
                 )
 
