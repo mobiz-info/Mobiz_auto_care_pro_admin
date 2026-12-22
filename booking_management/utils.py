@@ -70,12 +70,17 @@ def create_reminder_plans_for_invoice(invoice, custom_reminders=None):
     if not branch:
         return
 
-    # Handle custom per-customer reminder schedule if provided
+    # Handle custom per-customer / per-service reminder schedule if provided
     handled_custom = False
     if custom_reminders and isinstance(custom_reminders, list) and len(custom_reminders) > 0:
         from service_management.models import Service as SvcModel
+        from django.db.models import Q
+
+        invoice_items = list(
+            invoice.items.select_related('service', 'service__service_type').all()
+        )
         default_tmpl = None
-        for item in invoice.items.all():
+        for item in invoice_items:
             s_name_chk = (item.service_name or (item.service.name if item.service else '')).lower()
             cat_slug_chk = item.service.service_type.slug if (item.service and item.service.service_type) else ''
             # Never inherit special auto-reminder templates (smoke test / insurance) as a generic default
@@ -99,7 +104,9 @@ def create_reminder_plans_for_invoice(invoice, custom_reminders=None):
                 elif 'oil' in s_name_chk or 'oil' in cat_slug_chk:
                     default_tmpl = 'oilreminder'
 
-        for idx, rem in enumerate(custom_reminders, start=1):
+        archived_service_ids = set()
+        per_service_counts = {}
+        for rem in custom_reminders:
             days = 0
             try:
                 days = int(rem.get('days_after') or rem.get('days') or 0)
@@ -111,15 +118,38 @@ def create_reminder_plans_for_invoice(invoice, custom_reminders=None):
 
             sr_obj = None
             svc_obj = None
-            if rem.get('service_id'):
-                sr_obj = ServiceReminder.objects.filter(branch=branch, service_id=rem.get('service_id'), is_deleted=False).first()
-                svc_obj = sr_obj.service if sr_obj else SvcModel.objects.filter(id=rem.get('service_id')).select_related('service_type').first()
-            if not sr_obj and rem.get('service_name'):
-                sr_obj = ServiceReminder.objects.filter(branch=branch, service__name__iexact=rem.get('service_name'), is_deleted=False).first()
+            rem_svc_id = str(rem.get('service_id') or '').strip()
+            rem_svc_name = str(rem.get('service_name') or '').strip()
+
+            if rem_svc_id:
+                sr_obj = ServiceReminder.objects.filter(branch=branch, service_id=rem_svc_id, is_deleted=False).first()
+                svc_obj = sr_obj.service if sr_obj else SvcModel.objects.filter(id=rem_svc_id).select_related('service_type').first()
+            if not svc_obj and rem_svc_name:
+                matched_it = next(
+                    (
+                        it for it in invoice_items
+                        if it.service and (
+                            (it.service_name or '').strip().lower() == rem_svc_name.lower()
+                            or it.service.name.strip().lower() == rem_svc_name.lower()
+                        )
+                    ),
+                    None,
+                )
+                if matched_it:
+                    svc_obj = matched_it.service
+            if not sr_obj and svc_obj:
+                sr_obj = ServiceReminder.objects.filter(branch=branch, service=svc_obj, is_deleted=False).first()
+            if not sr_obj and rem_svc_name:
+                sr_obj = ServiceReminder.objects.filter(branch=branch, service__name__iexact=rem_svc_name, is_deleted=False).first()
                 if sr_obj and not svc_obj:
                     svc_obj = sr_obj.service
 
-            s_name = (rem.get('service_name') or (svc_obj.name if svc_obj else '')).lower()
+            resolved_service_name = (
+                rem_svc_name
+                or (svc_obj.name if svc_obj else '')
+                or (sr_obj.service.name if (sr_obj and sr_obj.service) else '')
+            ).strip()
+            s_name = resolved_service_name.lower()
             rem_cat_slug = (svc_obj.service_type.slug if (svc_obj and svc_obj.service_type) else '').lower()
             service_tmpl = sr_obj.template_name if sr_obj and sr_obj.template_name else None
             if not service_tmpl:
@@ -134,7 +164,13 @@ def create_reminder_plans_for_invoice(invoice, custom_reminders=None):
                 elif 'insurance' in s_name or 'insurance' in rem_cat_slug:
                     service_tmpl = 'insurancereminder'
 
-            tmpl = (rem.get('template_name') or service_tmpl or default_tmpl or 'servicesreminder').strip()
+            has_service_context = bool(svc_obj or resolved_service_name)
+            tmpl = (
+                rem.get('template_name')
+                or service_tmpl
+                or ('servicesreminder' if has_service_context else default_tmpl)
+                or 'servicesreminder'
+            ).strip()
             scheduled_date = None
             if explicit_date:
                 try:
@@ -146,12 +182,26 @@ def create_reminder_plans_for_invoice(invoice, custom_reminders=None):
             if scheduled_date is None:
                 scheduled_date = invoice.date + timedelta(days=days)
 
+            if invoice.vehicle and svc_obj and str(svc_obj.id) not in archived_service_ids:
+                archived_service_ids.add(str(svc_obj.id))
+                ReminderPlan.objects.filter(
+                    Q(service=svc_obj) | Q(reminder__service=svc_obj),
+                    invoice__vehicle=invoice.vehicle,
+                    is_sent=False,
+                    is_deleted=False,
+                ).exclude(invoice=invoice).update(is_deleted=True)
+
+            count_key = (str(svc_obj.id) if svc_obj else (s_name or 'general'), tmpl)
+            per_service_counts[count_key] = per_service_counts.get(count_key, 0) + 1
+
             ReminderPlan.objects.create(
                 branch=branch,
                 invoice=invoice,
                 reminder=sr_obj,
+                service=svc_obj,
+                service_name=resolved_service_name or None,
                 template_name=tmpl,
-                reminder_no=idx,
+                reminder_no=per_service_counts[count_key],
                 scheduled_date=scheduled_date,
                 auto_id=get_auto_id(ReminderPlan)
             )
@@ -215,6 +265,8 @@ def create_reminder_plans_for_invoice(invoice, custom_reminders=None):
                 branch=branch,
                 invoice=invoice,
                 reminder=None,
+                service=item.service,
+                service_name=(item.service_name or (item.service.name if item.service else '') or None),
                 template_name='smoketest',
                 reminder_no=idx,
                 scheduled_date=scheduled_date,
@@ -283,6 +335,8 @@ def create_reminder_plans_for_invoice(invoice, custom_reminders=None):
                         branch=branch,
                         invoice=invoice,
                         reminder=None,
+                        service=item.service,
+                        service_name=(item.service_name or (item.service.name if item.service else '') or None),
                         template_name='insurancereminder',
                         reminder_no=idx,
                         scheduled_date=scheduled_date,
@@ -303,8 +357,183 @@ def create_reminder_plans_for_invoice(invoice, custom_reminders=None):
                     branch=branch,
                     invoice=invoice,
                     reminder=rule,
+                    service=item.service,
+                    service_name=(item.service_name or (item.service.name if item.service else '') or None),
                     template_name=rule.template_name or 'servicesreminder',
                     reminder_no=idx,
                     scheduled_date=scheduled_date,
                     auto_id=get_auto_id(ReminderPlan)
                 )
+
+
+def resolve_reminder_plan_context(plan):
+    """Resolve the specific service, invoice item, category, and template flags for a ReminderPlan."""
+    invoice = plan.invoice
+    reminder = plan.reminder
+    items = list(invoice.items.select_related('service', 'service__service_type', 'service_detail').all()) if invoice else []
+
+    svc_obj = plan.service or (reminder.service if reminder else None)
+    service_name = (
+        (plan.service_name or '').strip()
+        or (plan.service.name if plan.service else '')
+        or (reminder.service.name if (reminder and reminder.service) else '')
+    ).strip()
+    service_category = ''
+    if svc_obj and svc_obj.service_type:
+        service_category = svc_obj.service_type.slug or ''
+
+    tmpl_raw = (plan.template_name or (reminder.template_name if reminder else '') or '').strip()
+    tmpl_lower = tmpl_raw.lower()
+
+    target_item = None
+    if items:
+        if svc_obj:
+            target_item = next((it for it in items if it.service_id == svc_obj.id), None)
+        if not target_item and service_name:
+            target_item = next(
+                (
+                    it for it in items
+                    if (it.service_name or '').strip().lower() == service_name.lower()
+                    or (it.service and it.service.name.strip().lower() == service_name.lower())
+                ),
+                None,
+            )
+        if not target_item and tmpl_lower == 'insurancereminder':
+            target_item = next(
+                (it for it in items if (
+                    (hasattr(it, 'service_detail') and it.service_detail and it.service_detail.service_category in ['auto_insurance', 'insurance'])
+                    or (it.service and it.service.service_type and it.service.service_type.slug in ['auto_insurance', 'insurance'])
+                    or 'insurance' in (it.service_name or '').lower()
+                )),
+                None,
+            )
+        elif not target_item and tmpl_lower == 'smoketest':
+            target_item = next(
+                (it for it in items if (
+                    (hasattr(it, 'service_detail') and it.service_detail and it.service_detail.service_category == 'smoke_test')
+                    or (it.service and it.service.service_type and it.service.service_type.slug in ['smoke_test', 'pollution'])
+                    or 'smoke' in (it.service_name or '').lower()
+                    or 'pollution' in (it.service_name or '').lower()
+                )),
+                None,
+            )
+        elif not target_item and tmpl_lower == 'oilreminder':
+            target_item = next(
+                (it for it in items if (
+                    (hasattr(it, 'service_detail') and it.service_detail and it.service_detail.service_category == 'oil_change')
+                    or (it.service and it.service.service_type and it.service.service_type.slug == 'oil_change')
+                    or 'oil' in (it.service_name or '').lower()
+                )),
+                None,
+            )
+        elif not target_item and tmpl_lower in ('wheelalignment', 'wheelbalancing', 'alignmentinvoicemsg'):
+            target_item = next(
+                (it for it in items if (
+                    (hasattr(it, 'service_detail') and it.service_detail and it.service_detail.service_category in ['alignment', 'wheel_balancing', 'wheel_alignment'])
+                    or (it.service and it.service.service_type and it.service.service_type.slug in ['wheel_alignment', 'wheel_balancing', 'alignment'])
+                    or any(k in (it.service_name or '').lower() for k in ('wheel', 'align', 'balance'))
+                )),
+                None,
+            )
+        elif not target_item and tmpl_lower == 'batteryservice':
+            target_item = next(
+                (it for it in items if (
+                    (it.service and it.service.service_type and 'battery' in (it.service.service_type.slug or '').lower())
+                    or 'battery' in (it.service_name or '').lower()
+                )),
+                None,
+            )
+
+        # Legacy unattached plan without service or specific template -> fall back to first service item
+        if not target_item and not svc_obj and not service_name and tmpl_lower in ('', 'servicesreminder', 'servicereminder', 'reminderservice'):
+            target_item = next((it for it in items if it.service_id is not None), None) or items[0]
+
+    if target_item:
+        if not service_name:
+            service_name = (target_item.service_name or (target_item.service.name if target_item.service else '')).strip()
+        if not service_category:
+            if hasattr(target_item, 'service_detail') and target_item.service_detail and target_item.service_detail.service_category:
+                service_category = target_item.service_detail.service_category
+            elif target_item.service and target_item.service.service_type:
+                service_category = target_item.service.service_type.slug or ''
+
+    if not service_name or service_name.lower() in ('insurancereminder', 'smoketest', 'oilreminder', 'wheelalignment', 'wheelbalancing', 'batteryservice', 'servicesreminder', 'service reminder', 'reminder'):
+        if tmpl_lower == 'insurancereminder':
+            service_name = 'Insurance'
+            service_category = service_category or 'auto_insurance'
+        elif tmpl_lower == 'smoketest':
+            service_name = 'Smoke Test'
+            service_category = service_category or 'smoke_test'
+        elif tmpl_lower == 'oilreminder':
+            service_name = 'Oil Change'
+            service_category = service_category or 'oil_change'
+        elif tmpl_lower in ('wheelalignment', 'wheelbalancing', 'alignmentinvoicemsg'):
+            service_name = 'Wheel Alignment'
+            service_category = service_category or 'wheel_alignment'
+        elif tmpl_lower == 'batteryservice':
+            service_name = 'Battery Service'
+            service_category = service_category or 'battery_service'
+        elif not service_name:
+            service_name = 'Service'
+
+    s_name_lower = service_name.lower()
+    cat_lower = service_category.lower()
+
+    is_insurance = (tmpl_lower == 'insurancereminder' or 'insurance' in cat_lower or 'insurance' in s_name_lower)
+    is_smoke = (not is_insurance) and (tmpl_lower == 'smoketest' or 'smoke' in cat_lower or 'pollution' in cat_lower or 'smoke' in s_name_lower or 'pollution' in s_name_lower)
+    is_wheel = (not is_insurance and not is_smoke) and (
+        tmpl_lower in ('wheelalignment', 'wheelbalancing', 'alignmentinvoicemsg')
+        or cat_lower in ('alignment', 'wheel_alignment', 'wheel_balancing')
+        or any(k in s_name_lower for k in ('wheel', 'align', 'balance'))
+    )
+    is_oil = (not is_insurance and not is_smoke and not is_wheel) and (
+        tmpl_lower == 'oilreminder'
+        or cat_lower == 'oil_change'
+        or 'oil' in s_name_lower
+    )
+    is_battery = (not is_insurance and not is_smoke and not is_wheel and not is_oil) and (
+        tmpl_lower == 'batteryservice'
+        or 'battery' in cat_lower
+        or 'battery' in s_name_lower
+    )
+
+    sd = getattr(target_item, 'service_detail', None) if target_item else None
+    next_oil_km = getattr(sd, 'next_oil_change_km', None) if sd else None
+    next_alignment_km = getattr(sd, 'next_alignment_km', None) if sd else None
+    smoke_due_date = getattr(sd, 'next_smoke_test_date', None) if sd else None
+    insurance_expiry = getattr(sd, 'insurance_expiry_date', None) if sd else None
+
+    # Fallback lookup across invoice items only within THIS plan's category
+    for it in items:
+        it_sd = getattr(it, 'service_detail', None)
+        if not it_sd:
+            continue
+        if is_oil and not next_oil_km and it_sd.next_oil_change_km:
+            next_oil_km = it_sd.next_oil_change_km
+        if is_wheel and not next_alignment_km and it_sd.next_alignment_km:
+            next_alignment_km = it_sd.next_alignment_km
+        if is_smoke and not smoke_due_date and it_sd.next_smoke_test_date:
+            smoke_due_date = it_sd.next_smoke_test_date
+        if is_insurance and not insurance_expiry and getattr(it_sd, 'insurance_expiry_date', None):
+            insurance_expiry = it_sd.insurance_expiry_date
+
+    if is_wheel and not next_alignment_km and invoice and invoice.vehicle and invoice.vehicle.next_alignment_km:
+        next_alignment_km = invoice.vehicle.next_alignment_km
+    if is_smoke and not smoke_due_date and invoice and invoice.vehicle and invoice.vehicle.next_smoke_test_date:
+        smoke_due_date = invoice.vehicle.next_smoke_test_date
+
+    return {
+        'service_obj': svc_obj,
+        'service_name': service_name,
+        'service_category': service_category,
+        'target_item': target_item,
+        'is_oil': is_oil,
+        'is_wheel': is_wheel,
+        'is_smoke': is_smoke,
+        'is_insurance': is_insurance,
+        'is_battery': is_battery,
+        'next_oil_change_km': next_oil_km,
+        'next_alignment_km': str(next_alignment_km) if next_alignment_km else None,
+        'smoke_due_date': smoke_due_date,
+        'insurance_expiry': insurance_expiry,
+    }

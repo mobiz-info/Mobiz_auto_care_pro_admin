@@ -974,6 +974,22 @@ class StaffPayslip(BaseModel):
         return f"{self.payslip_number} - {self.staff.name} ({self.salary_month.strftime('%b %Y')})"
 
 
+class TodayQueueEntry(BaseModel):
+    """Existing vehicles manually checked in / added to New Job Today's Queue."""
+    company = models.ForeignKey(Client, on_delete=models.CASCADE, related_name='today_queue_entries', null=True, blank=True)
+    branch = models.ForeignKey(Branch, on_delete=models.CASCADE, related_name='today_queue_entries', null=True, blank=True)
+    customer = models.ForeignKey(Customer, on_delete=models.CASCADE, related_name='today_queue_entries')
+    vehicle = models.ForeignKey(CustomerVehicle, on_delete=models.CASCADE, related_name='today_queue_entries')
+    queue_date = models.DateField(db_index=True)
+
+    class Meta:
+        ordering = ['-date_added']
+        unique_together = ('branch', 'vehicle', 'queue_date')
+
+    def __str__(self):
+        return f"{self.vehicle.vehicle_number} ({self.queue_date})"
+
+
 
 from django.db.models.signals import post_save
 from django.dispatch import receiver

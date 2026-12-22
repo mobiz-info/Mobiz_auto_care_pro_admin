@@ -9,7 +9,7 @@ from django.contrib.auth import authenticate
 from django.utils import timezone
 from core.models import APIToken
 from core.functions import get_auto_id
-from .models import Customer, CustomerVehicle, Scheme, CustomerType, SchemeVoucher, Subscription
+from .models import Customer, CustomerVehicle, Scheme, CustomerType, SchemeVoucher, Subscription, TodayQueueEntry, Branch
 from service_management.models import Service, BranchService, ServiceVehicleTypePrice, BranchServiceCategory
 
 
@@ -2512,7 +2512,7 @@ def api_vehicle_search_list(request):
     if request.method != 'GET':
         return JsonResponse({'success': False, 'message': 'Only GET allowed'}, status=405)
 
-    user = get_user_from_token(request)
+    user = _get_api_or_session_user(request)
     if not user:
         return JsonResponse({'success': False, 'message': 'Unauthorized'}, status=401)
 
@@ -2520,31 +2520,50 @@ def api_vehicle_search_list(request):
     if not query or len(query) < 2:
         return JsonResponse({'success': True, 'vehicles': []})
 
-    company = user.profile.company
+    branch_id = (request.GET.get('branch_id') or '').strip()
+    company = _resolve_user_company(user, branch_id=branch_id)
+    role_name = getattr(getattr(getattr(user, 'profile', None), 'role', None), 'name', None)
 
     from django.db.models.functions import Replace
     from django.db.models import Value
 
-    clean_query = query.replace(' ', '')
+    clean_query = query.replace(' ', '').replace('-', '')
 
     vehicles_qs = CustomerVehicle.objects.annotate(
-        clean_vnum=Replace('vehicle_number', Value(' '), Value(''))
+        clean_vnum=Replace(Replace('vehicle_number', Value(' '), Value('')), Value('-'), Value(''))
     ).filter(
-        clean_vnum__icontains=clean_query,
-        customer__company=company,
         is_deleted=False,
-    ).select_related('customer', 'vehicle_type_model', 'vehicle_type_model__vehicle_type')
+        customer__is_deleted=False,
+    ).select_related('customer', 'customer__branch', 'vehicle_type_model', 'vehicle_type_model__vehicle_type')
 
-    if user.profile.role.name == 'BRANCH_ADMIN' and hasattr(user, 'managed_branch'):
+    include_customer = request.GET.get('include_customer') in ('1', 'true', 'True')
+    if include_customer:
+        vehicles_qs = vehicles_qs.filter(
+            Q(clean_vnum__icontains=clean_query)
+            | Q(customer__name__icontains=query)
+            | Q(customer__phone__icontains=clean_query)
+        )
+    else:
+        vehicles_qs = vehicles_qs.filter(clean_vnum__icontains=clean_query)
+
+    if company:
+        vehicles_qs = vehicles_qs.filter(customer__company=company)
+    elif role_name != 'SUPER_ADMIN' and not user.is_superuser:
+        return JsonResponse({'success': True, 'vehicles': []})
+
+    if role_name == 'BRANCH_ADMIN' and hasattr(user, 'managed_branch') and user.managed_branch:
         vehicles_qs = vehicles_qs.filter(customer__branch=user.managed_branch)
 
     results = []
     for v in vehicles_qs[:20]:  # limit to 20 suggestions
         results.append({
+            'vehicle_id': str(v.id),
+            'customer_id': str(v.customer_id) if v.customer_id else '',
             'vehicle_number': v.vehicle_number,
             'customer_name': v.customer.name if v.customer else '',
             'customer_phone': v.customer.phone if v.customer else '',
             'vehicle_model': v.vehicle_type_model.name if v.vehicle_type_model else '',
+            'branch_name': v.customer.branch.name if (v.customer and v.customer.branch) else '',
         })
 
     return JsonResponse({'success': True, 'vehicles': results})
@@ -8111,6 +8130,23 @@ def api_new_job_today_queue(request):
             vehicles_qs = vehicles_qs.filter(customer__company=company)
             invoices_qs = invoices_qs.filter(branch__company=company)
 
+        queue_entries_qs = TodayQueueEntry.objects.filter(
+            is_deleted=False,
+            queue_date=today,
+            vehicle__is_deleted=False,
+            customer__is_deleted=False,
+        ).select_related(
+            'branch', 'customer', 'customer__customer_type', 'customer__branch',
+            'vehicle', 'vehicle__customer', 'vehicle__customer__customer_type', 'vehicle__customer__branch',
+            'vehicle__vehicle_type_model', 'vehicle__vehicle_type_model__vehicle_type',
+            'vehicle__make', 'vehicle__brand_model', 'vehicle__color', 'vehicle__emission_standard',
+        ).order_by('-date_added')
+
+        if effective_branch_id:
+            queue_entries_qs = queue_entries_qs.filter(branch_id=effective_branch_id)
+        elif company:
+            queue_entries_qs = queue_entries_qs.filter(Q(company=company) | Q(customer__company=company))
+
         def serialize_customer_vehicle(v, cust):
             v_type_name = (
                 v.vehicle_type_model.vehicle_type.name
@@ -8171,6 +8207,8 @@ def api_new_job_today_queue(request):
                     'customer': c_payload,
                     'vehicle': v_payload,
                     'is_invoiced_today': True,
+                    'can_remove': False,
+                    'is_manual_queue': False,
                     'invoice_id': str(inv.id),
                     'invoice_number': inv.invoice_number,
                     'invoice_total': f"{float(inv.total or 0):.2f}",
@@ -8195,12 +8233,40 @@ def api_new_job_today_queue(request):
                 'customer': c_payload,
                 'vehicle': v_payload,
                 'is_invoiced_today': False,
+                'can_remove': False,
+                'is_manual_queue': False,
                 'invoice_id': None,
                 'invoice_number': None,
                 'invoice_total': None,
                 'invoice_count': 0,
                 'time_display': v.date_added.strftime('%I:%M %p') if v.date_added else '',
                 'branch_name': cust.branch.name if cust.branch else '',
+                '_sort_ts': sort_ts,
+            }
+
+        # Next add manually queued existing vehicles for today
+        for entry in queue_entries_qs:
+            v = entry.vehicle
+            vid = str(v.id)
+            if vid in queue_map:
+                continue
+            cust = entry.customer or v.customer
+            c_payload, v_payload = serialize_customer_vehicle(v, cust)
+            sort_ts = entry.date_added.timestamp() if entry.date_added else 0.0
+            queue_map[vid] = {
+                'vehicle_id': vid,
+                'customer': c_payload,
+                'vehicle': v_payload,
+                'is_invoiced_today': False,
+                'can_remove': True,
+                'is_manual_queue': True,
+                'queue_entry_id': str(entry.id),
+                'invoice_id': None,
+                'invoice_number': None,
+                'invoice_total': None,
+                'invoice_count': 0,
+                'time_display': entry.date_added.strftime('%I:%M %p') if entry.date_added else '',
+                'branch_name': entry.branch.name if entry.branch else (cust.branch.name if cust.branch else ''),
                 '_sort_ts': sort_ts,
             }
 
@@ -8221,6 +8287,136 @@ def api_new_job_today_queue(request):
             'total_count': len(items),
             'items': items,
         })
+    except Exception as e:
+        return JsonResponse({'success': False, 'message': str(e)}, status=500)
+
+
+@csrf_exempt
+def api_new_job_today_queue_add(request):
+    """Add an existing CustomerVehicle into today's New Job queue."""
+    if request.method != 'POST':
+        return JsonResponse({'success': False, 'message': 'Only POST method is allowed'}, status=405)
+
+    user = _get_api_or_session_user(request)
+    if not user:
+        return JsonResponse({'success': False, 'message': 'Unauthorized'}, status=401)
+
+    try:
+        from finance_management.models import Invoice
+        data = json.loads(request.body or '{}')
+        vehicle_id = (data.get('vehicle_id') or '').strip()
+        branch_id = (data.get('branch_id') or '').strip()
+        if not vehicle_id:
+            return JsonResponse({'success': False, 'message': 'vehicle_id is required'}, status=400)
+
+        role_name = getattr(getattr(getattr(user, 'profile', None), 'role', None), 'name', None)
+        managed_branch = getattr(user, 'managed_branch', None)
+        company = _resolve_user_company(user, branch_id=branch_id)
+
+        vehicle = CustomerVehicle.objects.select_related(
+            'customer', 'customer__branch', 'customer__company'
+        ).filter(id=vehicle_id, is_deleted=False, customer__is_deleted=False).first()
+        if not vehicle:
+            return JsonResponse({'success': False, 'message': 'Vehicle not found'}, status=404)
+
+        if company and vehicle.customer.company_id != company.id and role_name != 'SUPER_ADMIN' and not user.is_superuser:
+            return JsonResponse({'success': False, 'message': 'Vehicle does not belong to your company'}, status=403)
+
+        effective_branch_id = str(managed_branch.id) if (role_name == 'BRANCH_ADMIN' and managed_branch) else branch_id
+        target_branch = None
+        if effective_branch_id:
+            target_branch = Branch.objects.filter(id=effective_branch_id, is_deleted=False).first()
+        if not target_branch:
+            target_branch = vehicle.customer.branch
+
+        today = timezone.now().date()
+        invoiced_qs = Invoice.objects.filter(is_deleted=False, date=today, vehicle=vehicle)
+        if target_branch:
+            invoiced_qs = invoiced_qs.filter(branch=target_branch)
+        elif company:
+            invoiced_qs = invoiced_qs.filter(branch__company=company)
+        latest_inv = invoiced_qs.order_by('-date_added', '-auto_id').first()
+
+        existing = TodayQueueEntry.objects.filter(
+            branch=target_branch,
+            vehicle=vehicle,
+            queue_date=today,
+        ).first()
+
+        already_in_queue = False
+        if existing:
+            if existing.is_deleted:
+                existing.is_deleted = False
+                existing.date_added = timezone.now()
+                existing.customer = vehicle.customer
+                existing.company = company or vehicle.customer.company
+                existing.save(update_fields=['is_deleted', 'date_added', 'customer', 'company'])
+            else:
+                already_in_queue = True
+        else:
+            TodayQueueEntry.objects.create(
+                auto_id=get_auto_id(TodayQueueEntry),
+                creator=user,
+                company=company or vehicle.customer.company,
+                branch=target_branch,
+                customer=vehicle.customer,
+                vehicle=vehicle,
+                queue_date=today,
+            )
+
+        return JsonResponse({
+            'success': True,
+            'vehicle_id': str(vehicle.id),
+            'vehicle_number': vehicle.vehicle_number,
+            'is_invoiced_today': bool(latest_inv),
+            'invoice_number': latest_inv.invoice_number if latest_inv else None,
+            'already_in_queue': already_in_queue,
+            'message': (
+                f"{vehicle.vehicle_number} already invoiced today ({latest_inv.invoice_number})."
+                if latest_inv else
+                (f"{vehicle.vehicle_number} is already in Today's Queue." if already_in_queue else f"{vehicle.vehicle_number} added to Today's Queue.")
+            ),
+        })
+    except Exception as e:
+        return JsonResponse({'success': False, 'message': str(e)}, status=500)
+
+
+@csrf_exempt
+def api_new_job_today_queue_remove(request):
+    """Remove a manually added vehicle from today's New Job queue."""
+    if request.method != 'POST':
+        return JsonResponse({'success': False, 'message': 'Only POST method is allowed'}, status=405)
+
+    user = _get_api_or_session_user(request)
+    if not user:
+        return JsonResponse({'success': False, 'message': 'Unauthorized'}, status=401)
+
+    try:
+        data = json.loads(request.body or '{}')
+        vehicle_id = (data.get('vehicle_id') or '').strip()
+        queue_entry_id = (data.get('queue_entry_id') or '').strip()
+        branch_id = (data.get('branch_id') or '').strip()
+        if not vehicle_id and not queue_entry_id:
+            return JsonResponse({'success': False, 'message': 'vehicle_id or queue_entry_id is required'}, status=400)
+
+        role_name = getattr(getattr(getattr(user, 'profile', None), 'role', None), 'name', None)
+        managed_branch = getattr(user, 'managed_branch', None)
+        company = _resolve_user_company(user, branch_id=branch_id)
+        effective_branch_id = str(managed_branch.id) if (role_name == 'BRANCH_ADMIN' and managed_branch) else branch_id
+
+        today = timezone.now().date()
+        qs = TodayQueueEntry.objects.filter(is_deleted=False, queue_date=today)
+        if queue_entry_id:
+            qs = qs.filter(id=queue_entry_id)
+        else:
+            qs = qs.filter(vehicle_id=vehicle_id)
+        if effective_branch_id:
+            qs = qs.filter(branch_id=effective_branch_id)
+        elif company:
+            qs = qs.filter(Q(company=company) | Q(customer__company=company))
+
+        updated = qs.update(is_deleted=True)
+        return JsonResponse({'success': True, 'removed': updated > 0})
     except Exception as e:
         return JsonResponse({'success': False, 'message': str(e)}, status=500)
 

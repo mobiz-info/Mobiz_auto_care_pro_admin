@@ -3421,7 +3421,6 @@ def api_send_ready_alert(request, booking_id):
         return JsonResponse({'success': False, 'message': str(e)}, status=500)
 
 
-@csrf_exempt
 def _resolve_generic_msg_branch_company(user, data):
     """Resolve (branch, company) for generic WhatsApp actions across branch admin, staff, and company admin."""
     from client_management.models import Branch, Customer, CustomerVehicle
@@ -3491,6 +3490,7 @@ def _resolve_generic_msg_branch_company(user, data):
     return branch, company
 
 
+@csrf_exempt
 def api_send_ready_alert_generic(request):
     """Trigger WhatsApp ready alert for a vehicle / customer without a specific booking."""
     if request.method != 'POST':
@@ -3777,6 +3777,7 @@ def api_reminder_list(request):
         return JsonResponse({'success': False, 'message': 'Unauthorized'}, status=401)
 
     from booking_management.models import ReminderPlan
+    from booking_management.utils import resolve_reminder_plan_context
     from django.utils import timezone
     from datetime import datetime
 
@@ -3803,7 +3804,8 @@ def api_reminder_list(request):
         is_deleted=False
     ).select_related(
         'invoice', 'invoice__customer', 'invoice__vehicle',
-        'invoice__vehicle__vehicle_type_model', 'reminder', 'reminder__service', 'branch'
+        'invoice__vehicle__vehicle_type_model', 'reminder', 'reminder__service',
+        'service', 'service__service_type', 'branch'
     ).order_by('scheduled_date')
 
     # If a specific date is provided and show_all is false, filter by selected_date
@@ -3842,115 +3844,19 @@ def api_reminder_list(request):
         customer_name = plan.invoice.customer.name or "Customer"
         vehicle_no = plan.invoice.vehicle.vehicle_number if plan.invoice.vehicle else "your vehicle"
 
-        # Resolve service item and service name accurately
-        service_name = ""
-        service_category = ""
-        target_item = None
-
-        if plan.reminder and plan.reminder.service:
-            service_name = plan.reminder.service.name
-            if plan.reminder.service.service_type:
-                service_category = plan.reminder.service.service_type.slug
-        elif plan.invoice:
-            tmpl_name = (plan.template_name or '').lower()
-            if tmpl_name == 'insurancereminder':
-                target_item = next(
-                    (it for it in plan.invoice.items.all() if (
-                        (hasattr(it, 'service_detail') and it.service_detail and it.service_detail.service_category in ['auto_insurance', 'insurance']) or
-                        (it.service and it.service.service_type and it.service.service_type.slug in ['auto_insurance', 'insurance']) or
-                        'insurance' in (it.service_name or '').lower()
-                    )),
-                    None
-                )
-            elif tmpl_name == 'smoketest':
-                target_item = next(
-                    (it for it in plan.invoice.items.all() if (
-                        (hasattr(it, 'service_detail') and it.service_detail and it.service_detail.service_category == 'smoke_test') or
-                        (it.service and it.service.service_type and it.service.service_type.slug in ['smoke_test', 'pollution']) or
-                        'smoke' in (it.service_name or '').lower() or 'pollution' in (it.service_name or '').lower()
-                    )),
-                    None
-                )
-            elif tmpl_name == 'oilreminder':
-                target_item = next(
-                    (it for it in plan.invoice.items.all() if (
-                        (hasattr(it, 'service_detail') and it.service_detail and it.service_detail.service_category == 'oil_change') or
-                        (it.service and it.service.service_type and it.service.service_type.slug == 'oil_change') or
-                        'oil' in (it.service_name or '').lower()
-                    )),
-                    None
-                )
-
-            if target_item:
-                service_name = target_item.service_name or (target_item.service.name if target_item.service else '')
-                if hasattr(target_item, 'service_detail') and target_item.service_detail:
-                    service_category = target_item.service_detail.service_category or ''
-                elif target_item.service and target_item.service.service_type:
-                    service_category = target_item.service.service_type.slug
-
-            if not service_name:
-                first_svc_item = plan.invoice.items.filter(stock_item__isnull=True).first() or plan.invoice.items.first()
-                if first_svc_item:
-                    service_name = first_svc_item.service_name or (first_svc_item.service.name if first_svc_item.service else '')
-                    if hasattr(first_svc_item, 'service_detail') and first_svc_item.service_detail:
-                        service_category = first_svc_item.service_detail.service_category or ''
-                    elif first_svc_item.service and first_svc_item.service.service_type:
-                        service_category = first_svc_item.service.service_type.slug
-
-        if not service_name or service_name.lower() in ['insurancereminder', 'smoketest', 'oilreminder', 'servicesreminder', 'service reminder', 'reminder']:
-            tmpl_name = (plan.template_name or '').lower()
-            if tmpl_name == 'insurancereminder':
-                service_name = 'Insurance'
-                if not service_category:
-                    service_category = 'auto_insurance'
-            elif tmpl_name == 'smoketest':
-                service_name = 'Smoke Test'
-                if not service_category:
-                    service_category = 'smoke_test'
-            elif tmpl_name == 'oilreminder':
-                service_name = 'Oil Change'
-                if not service_category:
-                    service_category = 'oil_change'
-            else:
-                service_name = 'Service'
-
+        ctx = resolve_reminder_plan_context(plan)
+        service_name = ctx['service_name']
+        service_category = ctx['service_category']
         formatted_date = plan.scheduled_date.strftime("%d-%m-%Y") if plan.scheduled_date else ""
-        
-        next_oil_change_km = None
-        next_alignment_km = None
-        if plan.invoice:
-            for item in plan.invoice.items.all():
-                if hasattr(item, 'service_detail') and item.service_detail:
-                    sd = item.service_detail
-                    if sd.service_category == 'oil_change' or sd.next_oil_change_km:
-                        if not service_category:
-                            service_category = 'oil_change'
-                        if sd.next_oil_change_km:
-                            next_oil_change_km = sd.next_oil_change_km
-                    elif sd.service_category in ['alignment', 'wheel_balancing'] or sd.next_alignment_km:
-                        if not service_category:
-                            service_category = 'alignment'
-                        if sd.next_alignment_km:
-                            next_alignment_km = str(sd.next_alignment_km)
-
+        next_oil_change_km = ctx['next_oil_change_km']
+        next_alignment_km = ctx['next_alignment_km']
         s_name_lower = service_name.lower()
-        is_wheel = ('wheel' in s_name_lower or 'balance' in s_name_lower or 'alignment' in s_name_lower or service_category in ['alignment', 'wheel_balancing'])
-        is_smoke = ('smoke' in s_name_lower or 'pollution' in s_name_lower or service_category == 'smoke_test' or plan.template_name == 'smoketest')
-
-        if is_wheel:
-            if not next_alignment_km and plan.invoice and plan.invoice.vehicle and plan.invoice.vehicle.next_alignment_km:
-                next_alignment_km = str(plan.invoice.vehicle.next_alignment_km)
+        is_wheel = ctx['is_wheel']
+        is_smoke = ctx['is_smoke']
 
         formatted_smoke_due_date = formatted_date
         if is_smoke:
-            smoke_due_date = None
-            if plan.invoice:
-                for item in plan.invoice.items.all():
-                    if hasattr(item, 'service_detail') and item.service_detail and item.service_detail.next_smoke_test_date:
-                        smoke_due_date = item.service_detail.next_smoke_test_date
-                        break
-            if not smoke_due_date and plan.invoice and plan.invoice.vehicle and plan.invoice.vehicle.next_smoke_test_date:
-                smoke_due_date = plan.invoice.vehicle.next_smoke_test_date
+            smoke_due_date = ctx['smoke_due_date']
             if not smoke_due_date and plan.scheduled_date:
                 r_days = 15 if plan.reminder_no == 1 else 3
                 if plan.invoice and plan.invoice.vehicle and plan.invoice.vehicle.vehicle_type_model and plan.invoice.vehicle.vehicle_type_model.emission_standard:
@@ -3971,24 +3877,21 @@ def api_reminder_list(request):
             branch_name = 'Mobiz Auto Care Pro'
         formatted_expiry = None
 
-        if service_category == 'oil_change' or plan.template_name == 'oilreminder' or 'oil' in s_name_lower:
+        if ctx['is_oil']:
             message = f"Dear {customer_name} your vehicle no {vehicle_no} next oil change to be done on {next_oil_change_km or 'N/A'} km. Visit {branch_name} for a smooth ride."
         elif is_smoke:
             message = f"Hi {customer_name}, Your vehicle {vehicle_no}'s Smoke Test is due for renewal on {formatted_smoke_due_date}. Please visit {branch_name} to renew it before the due date."
-        elif 'insurance' in s_name_lower or service_category in ['auto_insurance', 'insurance'] or plan.template_name == 'insurancereminder':
-            if plan.invoice:
-                for item in plan.invoice.items.all():
-                    if hasattr(item, 'service_detail') and item.service_detail:
-                        exp_val = getattr(item.service_detail, 'insurance_expiry_date', None)
-                        if exp_val:
-                            try:
-                                if isinstance(exp_val, str):
-                                    from datetime import datetime
-                                    formatted_expiry = datetime.strptime(exp_val, "%Y-%m-%d").strftime("%d-%m-%Y")
-                                else:
-                                    formatted_expiry = exp_val.strftime("%d-%m-%Y")
-                            except Exception:
-                                pass
+        elif ctx['is_insurance']:
+            exp_val = ctx['insurance_expiry']
+            if exp_val:
+                try:
+                    if isinstance(exp_val, str):
+                        from datetime import datetime
+                        formatted_expiry = datetime.strptime(exp_val, "%Y-%m-%d").strftime("%d-%m-%Y")
+                    else:
+                        formatted_expiry = exp_val.strftime("%d-%m-%Y")
+                except Exception:
+                    pass
             if not formatted_expiry:
                 formatted_expiry = (plan.invoice.date + timedelta(days=365)).strftime("%d-%m-%Y") if (plan.invoice and plan.invoice.date) else formatted_date
 
@@ -4069,6 +3972,7 @@ def api_send_reminder(request):
         action = data.get('action')
 
         from booking_management.models import ReminderPlan, SentServiceReminder
+        from booking_management.utils import resolve_reminder_plan_context
         from client_management.models import WhatsAppSetting
         from booking_management.api_views import send_whatsapp_simple, send_whatsapp_template
         import re
@@ -4119,13 +4023,8 @@ def api_send_reminder(request):
             vehicle_no = invoice.vehicle.vehicle_number if invoice.vehicle else "your vehicle"
             formatted_date = plan.scheduled_date.strftime("%d-%m-%Y") if plan.scheduled_date else ""
 
-            first_item = invoice.items.filter(service__isnull=False).first() if invoice else None
-            if reminder and reminder.service:
-                service_name = reminder.service.name
-            elif first_item:
-                service_name = first_item.service_name or (first_item.service.name if first_item.service else '')
-            else:
-                service_name = plan.template_name or "Service Reminder"
+            ctx = resolve_reminder_plan_context(plan)
+            service_name = ctx['service_name']
 
             # Prefilled message (Template text fallback)
             msg_template = (reminder.reminder_message if (reminder and reminder.reminder_message) else "").strip()
@@ -4148,38 +4047,11 @@ def api_send_reminder(request):
             encoded_message = urllib.parse.quote(message)
             fallback_url = f"https://api.whatsapp.com/send?phone={cleaned_phone}&text={encoded_message}"
 
-            # Check if this is an oil change, smoke test, or wheel balancing/alignment reminder
-            is_oil = False
-            is_smoke = False
-            is_wheel = False
-            next_km = ""
-
-            s_name_lower = service_name.lower()
-            if 'wheel' in s_name_lower or 'balance' in s_name_lower or 'alignment' in s_name_lower:
-                is_wheel = True
-            elif 'smoke' in s_name_lower or 'pollution' in s_name_lower:
-                is_smoke = True
-            elif 'oil' in s_name_lower:
-                is_oil = True
-
-            if reminder and reminder.service:
-                cat_slug = reminder.service.service_type.slug if reminder.service.service_type else ""
-                if cat_slug == 'oil_change':
-                    is_oil = True
-                elif cat_slug == 'smoke_test':
-                    is_smoke = True
-                elif cat_slug in ['wheel_balancing', 'alignment']:
-                    is_wheel = True
-
-            for item in invoice.items.all():
-                if hasattr(item, 'service_detail') and item.service_detail:
-                    sd = item.service_detail
-                    if sd.service_category == 'oil_change' or sd.next_oil_change_km:
-                        is_oil = True
-                        if sd.next_oil_change_km:
-                            next_km = str(sd.next_oil_change_km)
-                    elif sd.service_category in ['alignment', 'wheel_balancing']:
-                        is_wheel = True
+            is_oil = ctx['is_oil']
+            is_smoke = ctx['is_smoke']
+            is_wheel = ctx['is_wheel']
+            is_insurance = ctx['is_insurance']
+            next_km = str(ctx['next_oil_change_km']) if ctx['next_oil_change_km'] else ""
 
             branch_name = ''
             if plan and plan.branch and plan.branch.name:
@@ -4195,22 +4067,19 @@ def api_send_reminder(request):
                 tmpl_name = 'oilreminder'
                 tmpl_values = [customer_name, vehicle_no, next_km or "N/A"]
                 message = f"Dear {customer_name} your vehicle no {vehicle_no} next oil change to be done on {next_km or 'N/A'} km. Visit {branch_name} for a smooth ride."
-            elif 'insurance' in s_name_lower or (reminder and reminder.service and reminder.service.service_type and 'insurance' in reminder.service.service_type.slug) or plan.template_name == 'insurancereminder':
+            elif is_insurance:
                 tmpl_name = 'insurancereminder'
                 formatted_expiry = None
-                if invoice:
-                    for item in invoice.items.all():
-                        if hasattr(item, 'service_detail') and item.service_detail:
-                            exp_val = getattr(item.service_detail, 'insurance_expiry_date', None)
-                            if exp_val:
-                                try:
-                                    if isinstance(exp_val, str):
-                                        from datetime import datetime
-                                        formatted_expiry = datetime.strptime(exp_val, "%Y-%m-%d").strftime("%d-%m-%Y")
-                                    else:
-                                        formatted_expiry = exp_val.strftime("%d-%m-%Y")
-                                except Exception:
-                                    pass
+                exp_val = ctx['insurance_expiry']
+                if exp_val:
+                    try:
+                        if isinstance(exp_val, str):
+                            from datetime import datetime
+                            formatted_expiry = datetime.strptime(exp_val, "%Y-%m-%d").strftime("%d-%m-%Y")
+                        else:
+                            formatted_expiry = exp_val.strftime("%d-%m-%Y")
+                    except Exception:
+                        pass
                 if not formatted_expiry:
                     formatted_expiry = (invoice.date + timedelta(days=365)).strftime("%d-%m-%Y") if (invoice and invoice.date) else formatted_date
 
@@ -4227,14 +4096,7 @@ def api_send_reminder(request):
                 )
             elif is_smoke:
                 tmpl_name = (plan.template_name or (reminder.template_name if reminder else 'smoketest')).strip()
-                smoke_due_date = None
-                if invoice:
-                    for item in invoice.items.all():
-                        if hasattr(item, 'service_detail') and item.service_detail and item.service_detail.next_smoke_test_date:
-                            smoke_due_date = item.service_detail.next_smoke_test_date
-                            break
-                if not smoke_due_date and invoice and invoice.vehicle and invoice.vehicle.next_smoke_test_date:
-                    smoke_due_date = invoice.vehicle.next_smoke_test_date
+                smoke_due_date = ctx['smoke_due_date']
                 if not smoke_due_date and plan.scheduled_date:
                     r_days = 15 if plan.reminder_no == 1 else 3
                     if invoice and invoice.vehicle and invoice.vehicle.vehicle_type_model and invoice.vehicle.vehicle_type_model.emission_standard:
@@ -4246,14 +4108,7 @@ def api_send_reminder(request):
                 message = f"Hi {customer_name}, Your vehicle {vehicle_no}'s Smoke Test is due for renewal on {formatted_smoke_due_date}. Please visit {branch_name} to renew it before the due date."
             elif is_wheel:
                 tmpl_name = 'wheelalignment'
-                next_alignment_km = 'N/A'
-                if invoice:
-                    for _item in invoice.items.all():
-                        if hasattr(_item, 'service_detail') and _item.service_detail and _item.service_detail.next_alignment_km:
-                            next_alignment_km = str(_item.service_detail.next_alignment_km)
-                            break
-                    if next_alignment_km == 'N/A' and invoice.vehicle and invoice.vehicle.next_alignment_km:
-                        next_alignment_km = str(invoice.vehicle.next_alignment_km)
+                next_alignment_km = ctx['next_alignment_km'] or 'N/A'
                 tmpl_values = [customer_name, vehicle_no, next_alignment_km, branch_name]
                 km_disp = f"{next_alignment_km} KM" if (next_alignment_km and str(next_alignment_km).upper() != 'N/A' and 'KM' not in str(next_alignment_km).upper()) else (next_alignment_km or 'N/A')
                 if km_disp != 'N/A':
@@ -4264,7 +4119,10 @@ def api_send_reminder(request):
                 tmpl_name = (plan.template_name or (reminder.template_name if reminder else 'servicesreminder')).strip()
                 if tmpl_name.lower() in ['servicereminder', 'reminderservice']:
                     tmpl_name = 'servicesreminder'
-                tmpl_values = [customer_name, vehicle_no, service_name]
+                if tmpl_name.lower() == 'batteryservice':
+                    tmpl_values = [customer_name, service_name]
+                else:
+                    tmpl_values = [customer_name, vehicle_no, service_name]
 
             encoded_message = urllib.parse.quote(message)
             fallback_url = f"https://api.whatsapp.com/send?phone={cleaned_phone}&text={encoded_message}"

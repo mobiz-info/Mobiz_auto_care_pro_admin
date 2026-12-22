@@ -1426,11 +1426,24 @@
         <div class="modal-body" style="display:flex; flex-direction:column; gap:12px; overflow:hidden; flex:1;">
             <div style="display:flex; gap:8px; align-items:center; flex-wrap:wrap;">
                 <input type="text" id="today_queue_search_input" class="form-control" style="flex:1;"
-                    placeholder="Search vehicle number, customer name, or phone..."
+                    placeholder="Filter today's queue (vehicle, name, phone)..."
                     oninput="renderTodayQueueList()">
+                <button type="button" class="search-btn" style="padding:8px 12px; margin:0; background:#0f766e;" onclick="toggleTodayQueueAddBox()">
+                    <i class="ph-bold ph-plus"></i> Add Vehicle
+                </button>
                 <button type="button" class="search-btn" style="padding:8px 12px; margin:0; background:#475569;" onclick="openTodayQueueModal()">
                     <i class="ph ph-arrows-clockwise"></i>
                 </button>
+            </div>
+            <div id="today_queue_add_box" style="display:none; background:#eef2ff; border:1px solid #c7d2fe; border-radius:10px; padding:10px;">
+                <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:6px;">
+                    <span style="font-size:0.78rem; font-weight:700; color:#1e3a8a;">Search Existing Vehicle to Add to Today's Queue</span>
+                    <button type="button" style="border:none; background:none; color:#64748b; cursor:pointer; font-size:0.9rem;" onclick="toggleTodayQueueAddBox(false)">&times;</button>
+                </div>
+                <input type="text" id="today_queue_add_search_input" class="form-control"
+                    placeholder="Enter vehicle number (min 2 chars)..."
+                    oninput="onTodayQueueAddSearchInput(this.value)">
+                <div id="today_queue_add_results" style="margin-top:6px; max-height:170px; overflow-y:auto;"></div>
             </div>
             <div id="today_queue_counts" style="display:flex; gap:8px; flex-wrap:wrap; font-size:0.82rem;"></div>
             <div id="today_queue_list" style="overflow-y:auto; flex:1; border:1px solid #e2e8f0; border-radius:10px; padding:10px; background:#f8fafc;"></div>
@@ -5482,6 +5495,99 @@
 
     let todayQueueItemsCache = [];
     let todayQueueFilter = 'all';
+    let todayQueueAddTimer = null;
+
+    function toggleTodayQueueAddBox(forceState) {
+        const box = document.getElementById('today_queue_add_box');
+        if (!box) return;
+        const show = (typeof forceState === 'boolean') ? forceState : (box.style.display === 'none');
+        box.style.display = show ? 'block' : 'none';
+        const inp = document.getElementById('today_queue_add_search_input');
+        const res = document.getElementById('today_queue_add_results');
+        if (show) {
+            if (inp) { inp.value = ''; setTimeout(() => inp.focus(), 60); }
+            if (res) res.innerHTML = '';
+        }
+    }
+
+    function onTodayQueueAddSearchInput(val) {
+        clearTimeout(todayQueueAddTimer);
+        const resEl = document.getElementById('today_queue_add_results');
+        const q = (val || '').trim();
+        if (q.length < 2) {
+            if (resEl) resEl.innerHTML = '';
+            return;
+        }
+        if (resEl) resEl.innerHTML = '<div style="font-size:0.78rem; color:#64748b; padding:6px;">Searching...</div>';
+        todayQueueAddTimer = setTimeout(() => {
+            const branchId = document.getElementById('branch_select')?.value || '';
+            fetch(`/api/vehicle/search-list/?q=${encodeURIComponent(q)}&branch_id=${encodeURIComponent(branchId)}&include_customer=1`)
+                .then(r => r.json())
+                .then(data => {
+                    if (!data.success) {
+                        resEl.innerHTML = `<div style="font-size:0.78rem; color:#b91c1c; padding:6px;">${escapeHtml(data.message || 'Search failed')}</div>`;
+                        return;
+                    }
+                    const list = data.vehicles || [];
+                    if (!list.length) {
+                        resEl.innerHTML = '<div style="font-size:0.78rem; color:#64748b; padding:6px;">No matching vehicles found.</div>';
+                        return;
+                    }
+                    resEl.innerHTML = list.map(v => `
+                        <div style="display:flex; justify-content:space-between; align-items:center; gap:8px; background:#fff; border:1px solid #cbd5e1; border-radius:8px; padding:7px 10px; margin-bottom:5px;">
+                            <div style="min-width:0;">
+                                <div style="font-weight:800; font-size:0.84rem; color:#1e3a8a;">${escapeHtml(v.vehicle_number || '')} <span style="font-weight:500; color:#64748b;">${escapeHtml(v.vehicle_model || '')}</span></div>
+                                <div style="font-size:0.76rem; color:#475569;">${escapeHtml(v.customer_name || '')} • ${escapeHtml(v.customer_phone || '')}</div>
+                            </div>
+                            <button type="button" class="search-btn" style="margin:0; padding:5px 10px; font-size:0.76rem; background:#0f766e;"
+                                onclick="addExistingVehicleToTodayQueue('${escapeHtml(v.vehicle_id || '')}')">
+                                + Add
+                            </button>
+                        </div>
+                    `).join('');
+                })
+                .catch(() => {
+                    if (resEl) resEl.innerHTML = '<div style="font-size:0.78rem; color:#b91c1c; padding:6px;">Network error.</div>';
+                });
+        }, 280);
+    }
+
+    function addExistingVehicleToTodayQueue(vehicleId) {
+        if (!vehicleId) return;
+        const branchId = document.getElementById('branch_select')?.value || '';
+        fetch('/api/new-job/today-queue/add/', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ vehicle_id: vehicleId, branch_id: branchId }),
+        })
+        .then(r => r.json())
+        .then(data => {
+            if (!data.success) {
+                alert(data.message || 'Failed to add vehicle to queue.');
+                return;
+            }
+            toggleTodayQueueAddBox(false);
+            openTodayQueueModal();
+        })
+        .catch(() => alert('Network error adding vehicle to queue.'));
+    }
+
+    function removeFromTodayQueue(e, vehicleId, queueEntryId) {
+        e.stopPropagation();
+        const branchId = document.getElementById('branch_select')?.value || '';
+        fetch('/api/new-job/today-queue/remove/', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ vehicle_id: vehicleId, queue_entry_id: queueEntryId || '', branch_id: branchId }),
+        })
+        .then(r => r.json())
+        .then(data => {
+            if (data.success) {
+                openTodayQueueModal();
+            }
+        })
+        .catch(() => {});
+    }
 
     function openTodayQueueModal() {
         const modal = document.getElementById('todayQueueModal');
@@ -5489,6 +5595,7 @@
         const countsEl = document.getElementById('today_queue_counts');
         const searchEl = document.getElementById('today_queue_search_input');
         todayQueueFilter = 'all';
+        toggleTodayQueueAddBox(false);
         if (searchEl) searchEl.value = '';
         if (countsEl) countsEl.innerHTML = '';
         if (listEl) listEl.innerHTML = '<div style="text-align:center; padding:30px; color:#64748b;">Loading Today\'s Queue...</div>';
@@ -5575,6 +5682,9 @@
                 const statusBadge = invoiced
                     ? `<span style="background:#16a34a; color:#fff; font-size:0.74rem; font-weight:700; padding:3px 8px; border-radius:999px;">✓ ${escapeHtml(item.invoice_number || 'Invoiced')}</span>`
                     : `<span style="background:#fef3c7; color:#b45309; font-size:0.74rem; font-weight:700; padding:3px 8px; border-radius:999px;">Pending</span>`;
+                const removeBtn = (!invoiced && item.can_remove)
+                    ? `<button type="button" title="Remove from queue" onclick="removeFromTodayQueue(event, '${escapeHtml(v.id || item.vehicle_id || '')}', '${escapeHtml(item.queue_entry_id || '')}')" style="background:#fee2e2; color:#b91c1c; border:none; border-radius:8px; padding:6px 8px; font-weight:700; cursor:pointer; font-size:0.8rem;">&times;</button>`
+                    : '';
 
                 card.innerHTML = `
                     <div style="min-width:0; flex:1;">
@@ -5589,8 +5699,11 @@
                             ${escapeHtml(v.type || '')}${item.time_display ? ' • ' + escapeHtml(item.time_display) : ''}
                         </div>
                     </div>
-                    <div style="background:${invoiced ? 'rgba(22,163,74,0.12)' : 'rgba(0,0,128,0.08)'}; color:${invoiced ? '#15803d' : '#1e3a8a'}; padding:6px 10px; border-radius:8px; font-weight:700; font-size:0.82rem; white-space:nowrap;">
-                        Invoice →
+                    <div style="display:flex; align-items:center; gap:6px;">
+                        ${removeBtn}
+                        <div style="background:${invoiced ? 'rgba(22,163,74,0.12)' : 'rgba(0,0,128,0.08)'}; color:${invoiced ? '#15803d' : '#1e3a8a'}; padding:6px 10px; border-radius:8px; font-weight:700; font-size:0.82rem; white-space:nowrap;">
+                            Invoice →
+                        </div>
                     </div>
                 `;
                 listEl.appendChild(card);

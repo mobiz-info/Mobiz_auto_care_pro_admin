@@ -514,8 +514,20 @@ def api_list_invoices(request):
             for rp in sorted_plans:
                 days_after = (rp.scheduled_date - inv.date).days if (rp.scheduled_date and inv.date) else 0
                 is_custom = (rp.template_name or '') not in ('insurancereminder', 'smoketest')
+                rp_svc_id = str(
+                    rp.service_id
+                    or (rp.reminder.service_id if (rp.reminder and rp.reminder.service_id) else '')
+                    or ''
+                )
+                rp_svc_name = (
+                    rp.service_name
+                    or (rp.service.name if rp.service else '')
+                    or (rp.reminder.service.name if (rp.reminder and rp.reminder.service) else '')
+                )
                 rem_dict = {
                     'id': str(rp.id),
+                    'service_id': rp_svc_id,
+                    'service_name': rp_svc_name,
                     'days_after': days_after,
                     'days': days_after,
                     'scheduled_date': str(rp.scheduled_date) if rp.scheduled_date else '',
@@ -3913,9 +3925,20 @@ def invoice_create(request):
                         if d_after > 0:
                             rem_days.append(d_after)
                             matched_svc = None
-                            rp_svc_id = str(rp.reminder.service_id) if (rp.reminder and rp.reminder.service_id) else ''
+                            rp_svc_id = str(
+                                rp.service_id
+                                or (rp.reminder.service_id if (rp.reminder and rp.reminder.service_id) else '')
+                                or ''
+                            )
+                            rp_svc_name = (
+                                rp.service_name
+                                or (rp.service.name if rp.service else '')
+                                or (rp.reminder.service.name if (rp.reminder and rp.reminder.service) else '')
+                            ).strip().lower()
                             if rp_svc_id:
                                 matched_svc = next((sv for sv in edit_services if sv.get('id') == rp_svc_id), None)
+                            if not matched_svc and rp_svc_name:
+                                matched_svc = next((sv for sv in edit_services if (sv.get('name') or '').strip().lower() == rp_svc_name), None)
                             if not matched_svc and rp.template_name:
                                 t_low = rp.template_name.lower()
                                 matched_svc = next(

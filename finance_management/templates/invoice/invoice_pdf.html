@@ -678,7 +678,9 @@
                         <tbody>
                             {% for plan in invoice.reminder_plans.all %}
                             <tr style="border-bottom: 1px solid #e2e8f0;">
-                                <td style="padding: 3px 6px; font-weight: 600;">Reminder #{{ plan.reminder_no }}</td>
+                                <td style="padding: 3px 6px; font-weight: 600;">
+                                    {% if plan.service_name %}{{ plan.service_name }} · {% elif plan.service %}{{ plan.service.name }} · {% elif plan.reminder and plan.reminder.service %}{{ plan.reminder.service.name }} · {% endif %}Reminder #{{ plan.reminder_no }}
+                                </td>
                                 <td style="padding: 3px 6px; font-weight: 600; color: #1e3a8a;">{{ plan.scheduled_date|date:"d M Y" }}</td>
                             </tr>
                             {% endfor %}
