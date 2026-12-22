@@ -3904,11 +3904,12 @@
         const preQty = prefill?.qty !== undefined ? prefill.qty : 1;
         const preDisc = prefill?.discount !== undefined ? parseFloat(prefill.discount).toFixed(2) : '0.00';
         const preOp = Boolean(prefill?.is_operational);
+        const defaultTaxMode = isCompanyTaxInclusive ? 'inclusive' : 'exclusive';
         const preTaxMode = preOp
-            ? 'none'
-            : ((prefill?.tax_mode && ['none', 'exclusive', 'inclusive'].includes(prefill.tax_mode))
+            ? defaultTaxMode
+            : ((prefill?.tax_mode && ['exclusive', 'inclusive'].includes(prefill.tax_mode))
                 ? prefill.tax_mode
-                : (prefill?.apply_tax ? 'exclusive' : 'none'));
+                : (prefill?.apply_tax === true ? 'exclusive' : defaultTaxMode));
         const preRemark = prefill?.remarks || '';
         const matchedStock = preId ? stockItems.find(x => String(x.id) === String(preId)) : null;
         const stockLabel = matchedStock ? `Stock: ${matchedStock.stock} ${matchedStock.unit || ''}` : '';
@@ -3959,7 +3960,6 @@
                 <div class="form-group">
                     <label>Tax</label>
                     <select class="form-control trading-tax-mode" ${preOp ? 'disabled' : ''} onchange="calculateTradingLineTotal('${rowId}')">
-                        <option value="none" ${preTaxMode === 'none' ? 'selected' : ''}>No Tax</option>
                         <option value="exclusive" ${preTaxMode === 'exclusive' ? 'selected' : ''}>Tax Exclusive</option>
                         <option value="inclusive" ${preTaxMode === 'inclusive' ? 'selected' : ''}>Tax Inclusive</option>
                     </select>
@@ -4073,13 +4073,15 @@
         const taxSel = row.querySelector('.trading-tax-mode');
         if (taxSel) {
             if (isOp) {
-                taxSel.value = 'none';
                 taxSel.disabled = true;
             } else {
                 taxSel.disabled = false;
+                if (!['exclusive', 'inclusive'].includes(taxSel.value)) {
+                    taxSel.value = isCompanyTaxInclusive ? 'inclusive' : 'exclusive';
+                }
             }
         }
-        const taxMode = isOp ? 'none' : (taxSel?.value || 'none');
+        const taxMode = isOp ? 'none' : (taxSel?.value || (isCompanyTaxInclusive ? 'inclusive' : 'exclusive'));
         const rate = isOp ? 0 : (parseFloat(row.querySelector('.trading-rate')?.value) || 0);
         const qty = parseFloat(row.querySelector('.trading-qty')?.value) || 1;
         const discount = isOp ? 0 : (parseFloat(row.querySelector('.trading-discount')?.value) || 0);
