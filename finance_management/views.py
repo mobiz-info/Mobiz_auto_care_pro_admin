@@ -848,7 +848,11 @@ def invoice_thermal_receipt(request, pk):
 
     company_obj = invoice.branch.company if (invoice.branch and invoice.branch.company) else None
     branch_cust = getattr(invoice.branch, 'invoice_customisation', None) if invoice.branch else None
-    company_name = _resolve_invoice_header_name(invoice.branch, company_obj, branch_cust) or 'AL BAB AL ABYAD AUTO SERVICES L.L.C'
+    company_name, company_secondary_name, is_regional_header_primary = _resolve_invoice_header_names(
+        invoice.branch, company_obj, branch_cust
+    )
+    if not company_name:
+        company_name = 'AL BAB AL ABYAD AUTO SERVICES L.L.C'
 
     company_trn = ''
     if invoice.branch:
@@ -926,6 +930,8 @@ def invoice_thermal_receipt(request, pk):
     context = {
         'invoice': invoice,
         'company_name': company_name,
+        'company_secondary_name': company_secondary_name,
+        'is_regional_header_primary': is_regional_header_primary,
         'company_trn': company_trn,
         'address_lines': address_lines,
         'currency': currency,
@@ -2625,16 +2631,41 @@ def expense_head_detail_report(request, pk):
     return render(request,'reports/expense_head_detail_report.html',context)
 
 
-def _resolve_invoice_header_name(branch, company, customisation=None) -> str:
-    """Resolve header business title from Branch/Customisation settings without company fallback."""
+def _is_uae_company(company) -> bool:
+    """Return True if the company's country is UAE (by ISO code, currency, or name)."""
+    country_obj = getattr(company, 'country', None) if company else None
+    if not country_obj:
+        return False
+    iso = (getattr(country_obj, 'phone_iso_code', None) or '').strip().upper()
+    curr = (getattr(country_obj, 'currency_code', None) or '').strip().upper()
+    cname = (getattr(country_obj, 'name', None) or '').strip().lower()
+    return iso == 'AE' or curr == 'AED' or 'emirates' in cname or 'uae' in cname
+
+
+def _resolve_invoice_header_names(branch, company, customisation=None):
+    """Return (primary_name, secondary_name, is_regional_primary) for Invoice headers.
+
+    Shows both English and Regional (Arabic) names when available: the selected
+    mode gets primary emphasis and the other appears in a smaller secondary line.
+    """
     mode = getattr(customisation, 'pdf_header_name_mode', 'business_name') if customisation else 'business_name'
     b_eng = (getattr(branch, 'business_name', None) or '').strip() if branch else ''
     b_reg = (getattr(branch, 'business_regional_name', None) or '').strip() if branch else ''
     b_name = (getattr(branch, 'name', None) or '').strip() if branch else ''
 
-    if mode == 'regional_name':
-        return b_reg or b_eng or b_name
-    return (b_eng or b_name).upper()
+    eng_display = (b_eng or b_name).upper() if (b_eng or b_name) else ''
+    if mode == 'regional_name' and b_reg:
+        secondary = eng_display if (eng_display and eng_display.casefold() != b_reg.casefold()) else ''
+        return b_reg, secondary, True
+
+    secondary = b_reg if (b_reg and b_reg.casefold() != eng_display.casefold()) else ''
+    return eng_display, secondary, False
+
+
+def _resolve_invoice_header_name(branch, company, customisation=None) -> str:
+    """Resolve primary header business title from Branch/Customisation settings."""
+    primary_name, _, _ = _resolve_invoice_header_names(branch, company, customisation)
+    return primary_name
 
 
 def _build_qr_data_uri(url: str) -> str:
@@ -2737,7 +2768,10 @@ def generate_invoice_pdf_file(invoice, base_url):
         display_discount = disc_val
         show_inclusive_labels = False
 
-    header_business_name = _resolve_invoice_header_name(invoice.branch, company_obj, customisation)
+    header_business_name, header_secondary_name, is_regional_header_primary = _resolve_invoice_header_names(
+        invoice.branch, company_obj, customisation
+    )
+    is_uae = _is_uae_company(company_obj)
     pdf_footer_terms = (getattr(customisation, 'pdf_footer_terms', None) or '').strip() if customisation else ''
     pdf_footer_terms_arabic = (getattr(customisation, 'pdf_footer_terms_arabic', None) or '').strip() if customisation else ''
     enable_invoice_signatures = bool(getattr(customisation, 'enable_invoice_signatures', False)) if customisation else False
@@ -2759,6 +2793,9 @@ def generate_invoice_pdf_file(invoice, base_url):
         'clean_branch_address': clean_branch_address,
         'customisation': customisation,
         'header_business_name': header_business_name,
+        'header_secondary_name': header_secondary_name,
+        'is_regional_header_primary': is_regional_header_primary,
+        'is_uae': is_uae,
         'pdf_footer_terms': pdf_footer_terms,
         'pdf_footer_terms_arabic': pdf_footer_terms_arabic,
         'enable_invoice_signatures': enable_invoice_signatures,

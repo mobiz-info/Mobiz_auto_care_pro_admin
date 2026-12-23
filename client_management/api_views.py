@@ -1183,6 +1183,14 @@ def send_invoice_whatsapp_background(invoice_id, base_url):
         inv_type_title = "Tax Invoice" if has_tax else "Proforma Invoice"
         inv_type_lower = "tax invoice" if has_tax else "proforma invoice"
 
+        country_obj = getattr(invoice.branch.company, 'country', None) if (invoice.branch and invoice.branch.company) else None
+        is_uae_inv = False
+        if country_obj:
+            _iso = (getattr(country_obj, 'phone_iso_code', None) or '').strip().upper()
+            _curr = (getattr(country_obj, 'currency_code', None) or '').strip().upper()
+            _cname = (getattr(country_obj, 'name', None) or '').strip().lower()
+            is_uae_inv = _iso == 'AE' or _curr == 'AED' or 'emirates' in _cname or 'uae' in _cname
+
         message_text = (
             f"Dear {customer.name},\n\n"
             f"Your {inv_type_lower} *{invoice.invoice_number}* has been generated successfully at {company_name}.\n\n"
@@ -1199,7 +1207,7 @@ def send_invoice_whatsapp_background(invoice_id, base_url):
             f"{pdf_url}\n"
             f"{progress_suffix}\n"
             f"Thank you for choosing {branch_name}!\n"
-            f"Powered by Mobiz Technologies"
+            f"Powered by Mobiz Technologies{' FZE' if is_uae_inv else ''}"
             f"{logo_suffix}"
         )
         

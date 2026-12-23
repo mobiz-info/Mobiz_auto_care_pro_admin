@@ -350,12 +350,30 @@ def company_service_manage(request):
         messages.error(request, "No company assigned.")
         return redirect('dashboard')
 
-    all_services = Service.objects.filter(is_deleted=False).select_related('service_type').order_by('service_type__name', 'name')
+    bsc_qs = BranchServiceCategory.objects.filter(branch__company=company, is_deleted=False)
+    if bsc_qs.filter(is_enabled=True).exists():
+        enabled_category_ids = (
+            bsc_qs.filter(is_enabled=True)
+            .values_list('service_type_id', flat=True)
+            .distinct()
+        )
+        categories = ServiceType.objects.filter(
+            id__in=enabled_category_ids, is_deleted=False
+        ).order_by('name')
+    elif bsc_qs.exists():
+        categories = ServiceType.objects.none()
+    else:
+        categories = ServiceType.objects.filter(is_deleted=False).order_by('name')
+
+    all_services = (
+        Service.objects.filter(service_type__in=categories, is_deleted=False)
+        .select_related('service_type')
+        .order_by('service_type__name', 'name')
+    )
     existing_ids = set(
         CompanyService.objects.filter(company=company, is_enabled=True)
         .values_list('service_id', flat=True)
     )
-    categories = ServiceType.objects.filter(is_deleted=False).order_by('name')
 
     if request.method == 'POST':
         selected = request.POST.getlist('services')
@@ -394,7 +412,6 @@ def company_service_manage(request):
 
                 # Automatically enable the service category if the service is enabled
                 if is_checked and service.service_type:
-                    from service_management.models import BranchServiceCategory
                     bsc_obj, bsc_created = BranchServiceCategory.objects.get_or_create(
                         branch=b,
                         service_type=service.service_type,

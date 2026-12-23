@@ -244,9 +244,14 @@
         {% endif %}
 
         <!-- 1. Company Name & TRN (Centered) -->
-        <div class="company-name text-center">
+        <div class="company-name text-center" dir="auto">
             {{ company_name }}
         </div>
+        {% if company_secondary_name %}
+        <div class="text-center" dir="auto" style="font-size: {% if is_2inch %}10px{% elif is_4inch %}12px{% else %}11px{% endif %}; font-weight: 600; margin-bottom: 3px;">
+            {{ company_secondary_name }}
+        </div>
+        {% endif %}
         {% if company_trn %}
         <div class="trn-line text-center">
             TRN: {{ company_trn }}
