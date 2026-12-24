@@ -558,13 +558,15 @@ def api_customer_search_list(request):
         return JsonResponse({'success': False, 'message': 'Unauthorized or invalid token'}, status=401)
         
     q = request.GET.get('q', '').strip()
-    if not q or len(q) < 2:
+    search_by = request.GET.get('search_by', '').strip().lower()
+    min_len = 1 if (search_by == 'name' and request.GET.get('explicit') == '1') else 2
+    if not q or len(q) < min_len:
         return JsonResponse({'success': True, 'customers': []})
-        
+
     company = getattr(user.profile, 'company', None) if hasattr(user, 'profile') else None
     branch_id = request.GET.get('branch_id', '').strip()
-    
-    customers = Customer.objects.filter(is_deleted=False)
+
+    customers = Customer.objects.filter(is_deleted=False).select_related('customer_type', 'branch')
     if user.profile.role.name == 'BRANCH_ADMIN' and hasattr(user, 'managed_branch') and user.managed_branch:
         customers = customers.filter(branch=user.managed_branch)
     elif company:
@@ -574,13 +576,16 @@ def api_customer_search_list(request):
         b_target = Branch.objects.filter(id=branch_id, is_deleted=False).first()
         if b_target and b_target.company:
             customers = customers.filter(company=b_target.company)
-        
+
     from django.db.models import Q
-    customers = customers.filter(
-        Q(phone__icontains=q) | 
-        Q(whatsapp_number__icontains=q) | 
-        Q(name__icontains=q)
-    )[:20]
+    if search_by == 'name':
+        customers = customers.filter(name__icontains=q)[:20]
+    else:
+        customers = customers.filter(
+            Q(phone__icontains=q) |
+            Q(whatsapp_number__icontains=q) |
+            Q(name__icontains=q)
+        )[:20]
     
     results = []
     for c in customers:
@@ -607,10 +612,11 @@ def api_customer_search(request):
         
     mobile = request.GET.get('mobile', '').strip()
     vehicle_number = request.GET.get('vehicle_number', '').strip().upper()
+    customer_id = request.GET.get('customer_id', '').strip()
     branch_id = request.GET.get('branch_id', '').strip()
 
-    if not mobile and not vehicle_number:
-        return JsonResponse({'success': False, 'message': 'Mobile number or Vehicle number is required'}, status=400)
+    if not mobile and not vehicle_number and not customer_id:
+        return JsonResponse({'success': False, 'message': 'Mobile number, Vehicle number or Customer ID is required'}, status=400)
         
     # Get user scope
     company = getattr(user.profile, 'company', None) if hasattr(user, 'profile') else None
@@ -631,7 +637,12 @@ def api_customer_search(request):
         customers = customers.filter(company=company)
         
     customer = None
-    if mobile:
+    if customer_id:
+        try:
+            customer = customers.filter(id=customer_id).first()
+        except Exception:
+            customer = None
+    elif mobile:
         from django.db.models import Q
         clean_m = mobile.replace(' ', '').replace('-', '').lstrip('+')
         customer = customers.filter(
@@ -671,7 +682,7 @@ def api_customer_search(request):
             customer = vehicle.customer
         
     if not customer:
-        msg = 'Customer not found' if mobile else 'Vehicle not found or does not belong to any customer'
+        msg = 'Customer not found' if (mobile or customer_id) else 'Vehicle not found or does not belong to any customer'
         return JsonResponse({'success': False, 'message': msg}, status=404)
         
     # Format vehicle data
@@ -2767,7 +2778,7 @@ def api_get_form_data(request):
             'enable_custom_final_total': bool(getattr(branch_cust, 'enable_custom_final_total', False)) if branch_cust else False,
         })
 
-    customer_types = CustomerType.objects.filter(is_deleted=False).exclude(name__icontains='Workshop')
+    customer_types = CustomerType.objects.filter(is_deleted=False).exclude(name__icontains='Workshop').order_by('auto_id')
 
     if branch and branch.enabled_vehicle_types.exists():
         vehicle_types_qs = branch.enabled_vehicle_types.filter(is_active=True, is_deleted=False).order_by('name')
@@ -2919,9 +2930,8 @@ def api_add_customer(request):
 
         if not name or not phone or not customer_type_id:
             return JsonResponse({'success': False, 'message': 'Name, phone, and customer type are required'}, status=400)
-        # Motor customers must have at least one vehicle; non-motor do not
-        if customer_category == 'motor' and not vehicles:
-            return JsonResponse({'success': False, 'message': 'At least one vehicle is required for Motor customers'}, status=400)
+        if not isinstance(vehicles, list):
+            vehicles = []
 
         # Determine branch
         branch = None
@@ -6759,20 +6769,27 @@ def api_create_expense_head(request):
         return JsonResponse({'success': False, 'message': str(e)}, status=500)
 
 
+def _resolve_stock_actor_company(user):
+    """Return (allowed: bool, company_or_none) for Stock CRUD APIs."""
+    role = user.profile.role.name if (hasattr(user, 'profile') and user.profile and user.profile.role) else None
+    allowed = bool(user.is_superuser or role in ('COMPANY_ADMIN', 'BRANCH_ADMIN', 'BRANCH_MANAGER'))
+    company = _resolve_user_company(user)
+    return allowed, company
+
+
 @csrf_exempt
 def api_create_stock(request):
     if request.method != 'POST':
         return JsonResponse({'success': False, 'message': 'Only POST method is allowed'}, status=405)
-        
+
     user = get_user_from_token(request)
     if not user:
         return JsonResponse({'success': False, 'message': 'Unauthorized'}, status=401)
-        
-    role = user.profile.role.name if user.profile.role else None
-    if not user.is_superuser and role not in ['COMPANY_ADMIN', 'BRANCH_ADMIN', 'BRANCH_MANAGER']:
+
+    allowed, company = _resolve_stock_actor_company(user)
+    if not allowed:
         return JsonResponse({'success': False, 'message': 'Permission denied'}, status=403)
-        
-    company = user.profile.company if hasattr(user, 'profile') else None
+
     if not company and not user.is_superuser:
         return JsonResponse({'success': False, 'message': 'No company associated with user'}, status=400)
         
@@ -7028,32 +7045,31 @@ def api_edit_stock(request, id):
     user = get_user_from_token(request)
     if not user:
         return JsonResponse({'success': False, 'message': 'Unauthorized'}, status=401)
-    role = user.profile.role.name if user.profile.role else None
-    if role != 'COMPANY_ADMIN':
-        return JsonResponse({'success': False, 'message': 'Only Owner/Company Admin can edit stock items'}, status=403)
+    allowed, company = _resolve_stock_actor_company(user)
+    if not allowed:
+        return JsonResponse({'success': False, 'message': 'Permission denied'}, status=403)
     try:
         from .models import Stock
         stock = get_object_or_404(Stock, id=id, is_deleted=False)
 
-        company = user.profile.company
         if stock.company != company and not user.is_superuser:
             return JsonResponse({'success': False, 'message': 'Permission denied'}, status=403)
 
         data = json.loads(request.body)
-        item_name = data.get('item_name', '').strip()
-        product_code = data.get('product_code', '').strip()
-        part_number = data.get('part_number', '').strip()
-        alternate_part_number = data.get('alternate_part_number', '').strip()
-        brand = data.get('brand', '').strip()
-        country_of_origin = data.get('country_of_origin', '').strip()
+        item_name = (data.get('item_name') or '').strip()
+        product_code = (data.get('product_code') or '').strip()
+        part_number = (data.get('part_number') or '').strip()
+        alternate_part_number = (data.get('alternate_part_number') or '').strip()
+        brand = (data.get('brand') or '').strip()
+        country_of_origin = (data.get('country_of_origin') or '').strip()
         supplier_id = data.get('supplier_id')
-        supplier_name = data.get('supplier_name', '').strip()
-        unit = data.get('unit', data.get('base_unit', '')).strip()
+        supplier_name = (data.get('supplier_name') or '').strip()
+        unit = (data.get('unit') or data.get('base_unit') or stock.unit or stock.base_unit or 'Piece').strip()
         expense_head_id = data.get('expense_head_id')
         group_id = data.get('group_id')
         sub_group_id = data.get('sub_group_id')
-        hsn_code = data.get('hsn_code', '').strip()
-        barcode = data.get('barcode', '').strip()
+        hsn_code = (data.get('hsn_code') or '').strip()
+        barcode = (data.get('barcode') or '').strip()
         is_trading = bool(data.get('is_trading', True))
         is_operational = bool(data.get('is_operational', False))
 
@@ -7205,14 +7221,13 @@ def api_delete_stock(request, id):
     user = get_user_from_token(request)
     if not user:
         return JsonResponse({'success': False, 'message': 'Unauthorized'}, status=401)
-    role = user.profile.role.name if user.profile.role else None
-    if role != 'COMPANY_ADMIN':
-        return JsonResponse({'success': False, 'message': 'Only Owner/Company Admin can delete stock items'}, status=403)
+    allowed, company = _resolve_stock_actor_company(user)
+    if not allowed:
+        return JsonResponse({'success': False, 'message': 'Permission denied'}, status=403)
     try:
         from .models import Stock
         stock = get_object_or_404(Stock, id=id, is_deleted=False)
 
-        company = user.profile.company
         if stock.company != company and not user.is_superuser:
             return JsonResponse({'success': False, 'message': 'Permission denied'}, status=403)
 

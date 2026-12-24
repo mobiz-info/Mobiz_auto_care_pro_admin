@@ -1923,20 +1923,98 @@ def vehicle_color_delete(request, id):
 # ==========================================
 # VEHICLE BRAND/MODEL
 # ==========================================
+# VEHICLE MAKE & BRAND HELPERS
+# ==========================================
+
+def _apply_vehicle_master_filters(request, queryset, search_fields):
+    """Apply search & creator-type filters and annotate safe creator/company metadata."""
+    from django.db.models import Q
+
+    search = (request.GET.get('search') or '').strip()
+    created_by = (request.GET.get('created_by') or '').strip()
+
+    queryset = queryset.select_related(
+        'creator',
+        'creator__profile',
+        'creator__profile__company',
+        'creator__profile__role',
+        'creator__managed_branch',
+        'creator__managed_branch__company',
+        'creator__staff_profile',
+        'creator__staff_profile__branch',
+        'creator__staff_profile__branch__company',
+    )
+
+    if created_by == 'client':
+        queryset = queryset.filter(creator__isnull=False, creator__is_superuser=False)
+    elif created_by == 'superadmin':
+        queryset = queryset.filter(creator__is_superuser=True)
+    elif created_by == 'system':
+        queryset = queryset.filter(creator__isnull=True)
+
+    if search:
+        q = (
+            Q(creator__username__icontains=search)
+            | Q(creator__first_name__icontains=search)
+            | Q(creator__profile__company__company_name__icontains=search)
+            | Q(creator__managed_branch__company__company_name__icontains=search)
+            | Q(creator__staff_profile__branch__company__company_name__icontains=search)
+        )
+        for field in search_fields:
+            q |= Q(**{f"{field}__icontains": search})
+        queryset = queryset.filter(q)
+
+    paginator = Paginator(queryset, 15)
+    page_obj = paginator.get_page(request.GET.get('page'))
+
+    for obj in page_obj:
+        creator = obj.creator
+        if not creator:
+            obj.creator_badge_type = 'system'
+            obj.creator_company_name = 'System'
+            obj.creator_user_label = 'Seeded / Legacy'
+            continue
+
+        profile = getattr(creator, 'profile', None)
+        role_obj = getattr(profile, 'role', None) if profile else None
+        role_name = getattr(role_obj, 'name', '') or ''
+
+        managed_branch = getattr(creator, 'managed_branch', None)
+        staff_profile = getattr(creator, 'staff_profile', None)
+        branch = managed_branch or (getattr(staff_profile, 'branch', None) if staff_profile else None)
+        company = (getattr(profile, 'company', None) if profile else None) or (
+            getattr(branch, 'company', None) if branch else None
+        )
+
+        if creator.is_superuser or role_name == 'SUPER_ADMIN':
+            obj.creator_badge_type = 'superadmin'
+            obj.creator_company_name = 'Super Admin'
+            obj.creator_user_label = creator.username
+        else:
+            obj.creator_badge_type = 'client'
+            obj.creator_company_name = company.company_name if company else 'Client User'
+            role_display = role_name.replace('_', ' ').title() if role_name else 'User'
+            branch_suffix = f" · {branch.name}" if branch else ''
+            obj.creator_user_label = f"{creator.username} ({role_display}){branch_suffix}"
+
+    return page_obj, search, created_by
+
+
+# ==========================================
 
 @login_required
 def vehicle_brand_model_list(request):
-    search = request.GET.get('search', '')
-    from django.db.models import Q
-    queryset = VehicleBrandModel.objects.filter(is_deleted=False).select_related('vehicle_type_model')
-    if search:
-        queryset = queryset.filter(
-            Q(name__icontains=search) |
-            Q(vehicle_type_model__name__icontains=search)
-        )
-    paginator = Paginator(queryset, 15)
-    page_obj = paginator.get_page(request.GET.get('page'))
-    return render(request, 'vehicle_brand_model/list.html', {'page_obj': page_obj, 'search': search})
+    queryset = VehicleBrandModel.objects.filter(is_deleted=False).select_related(
+        'vehicle_type_model', 'vehicle_type_model__vehicle_type', 'make'
+    )
+    page_obj, search, created_by = _apply_vehicle_master_filters(
+        request, queryset, ('name', 'vehicle_type_model__name', 'make__name')
+    )
+    return render(request, 'vehicle_brand_model/list.html', {
+        'page_obj': page_obj,
+        'search': search,
+        'created_by': created_by,
+    })
 
 
 @login_required
@@ -1982,13 +2060,13 @@ def vehicle_brand_model_delete(request, id):
 
 @login_required
 def vehicle_make_list(request):
-    search = request.GET.get('search', '')
     queryset = VehicleMake.objects.filter(is_deleted=False)
-    if search:
-        queryset = queryset.filter(name__icontains=search)
-    paginator = Paginator(queryset, 15)
-    page_obj = paginator.get_page(request.GET.get('page'))
-    return render(request, 'vehicle_make/list.html', {'page_obj': page_obj, 'search': search})
+    page_obj, search, created_by = _apply_vehicle_master_filters(request, queryset, ('name',))
+    return render(request, 'vehicle_make/list.html', {
+        'page_obj': page_obj,
+        'search': search,
+        'created_by': created_by,
+    })
 
 
 @login_required

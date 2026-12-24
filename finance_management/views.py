@@ -4824,8 +4824,22 @@ def outstanding_report_pdf(request):
     return response
 
 
-def _build_daily_summary_data(request):
-    user = request.user
+def _normalize_dsr_date(raw_val: str, default_str: str) -> str:
+    """Parse YYYY-MM-DD or DD-MM-YYYY into YYYY-MM-DD, falling back to default_str."""
+    from datetime import datetime
+    val = (raw_val or '').strip()
+    if not val:
+        return default_str
+    for fmt in ('%Y-%m-%d', '%d-%m-%Y', '%d/%m/%Y'):
+        try:
+            return datetime.strptime(val, fmt).strftime('%Y-%m-%d')
+        except ValueError:
+            continue
+    return default_str
+
+
+def _build_daily_summary_data(request, user=None):
+    user = user or request.user
     role = user.profile.role.name if hasattr(user, 'profile') and user.profile.role else None
 
     from decimal import Decimal
@@ -4842,8 +4856,8 @@ def _build_daily_summary_data(request):
     from_date_raw = (request.GET.get('from_date') or request.GET.get('fromdate') or '').strip()
     to_date_raw = (request.GET.get('to_date') or request.GET.get('todate') or '').strip()
 
-    from_date = from_date_raw if from_date_raw else today_str
-    to_date = to_date_raw if to_date_raw else today_str
+    from_date = _normalize_dsr_date(from_date_raw, today_str)
+    to_date = _normalize_dsr_date(to_date_raw, today_str)
 
     branch_id = (request.GET.get('branch_id') or request.GET.get('branch') or '').strip()
 
@@ -4905,7 +4919,7 @@ def _build_daily_summary_data(request):
         ratio = (inv.amount_collected / inv.total) if (inv.total and inv.total > 0) else Decimal('0.00')
         if ratio > Decimal('1.00'):
             ratio = Decimal('1.00')
-        items = list(inv.items.filter(is_deleted=False))
+        items = [it for it in inv.items.all() if not it.is_deleted]
         if not items:
             s_name = 'General / Direct Sale'
             if s_name not in services_map:
@@ -5122,24 +5136,116 @@ def daily_summary_report(request):
     return render(request, 'reports/daily_summary_report.html', context)
 
 
-@login_required
-def daily_summary_report_pdf(request):
+def _render_daily_summary_pdf_bytes(request, context):
     import sys, os
     if sys.platform == 'darwin':
         os.environ['DYLD_FALLBACK_LIBRARY_PATH'] = '/opt/homebrew/lib:' + os.environ.get('DYLD_FALLBACK_LIBRARY_PATH', '')
     from weasyprint import HTML
 
-    context = _build_daily_summary_data(request)
     html_string = render_to_string('reports/daily_summary_report_pdf.html', context)
     base_url = request.build_absolute_uri('/')
     html = HTML(string=html_string, base_url=base_url)
-    pdf = html.write_pdf()
+    return html.write_pdf()
+
+
+def _serialize_dsr_dict(obj):
+    from decimal import Decimal
+    if isinstance(obj, Decimal):
+        return float(round(obj, 2))
+    if isinstance(obj, list):
+        return [_serialize_dsr_dict(x) for x in obj]
+    if isinstance(obj, dict):
+        return {k: _serialize_dsr_dict(v) for k, v in obj.items()}
+    return obj
+
+
+@login_required
+def daily_summary_report_pdf(request):
+    context = _build_daily_summary_data(request)
+    pdf = _render_daily_summary_pdf_bytes(request, context)
 
     clean_date = context['report_date'].replace(' ', '_')
     filename = f"Daily_Summary_Report_{clean_date}.pdf"
     response = HttpResponse(pdf, content_type='application/pdf')
     response['Content-Disposition'] = f'inline; filename="{filename}"'
     return response
+
+
+@csrf_exempt
+def api_report_daily_summary(request):
+    """Mobile API: Daily Summary Report (DSR) JSON matching web DSR."""
+    if request.method != 'GET':
+        return JsonResponse({'success': False, 'message': 'Only GET method is allowed'}, status=405)
+
+    from client_management.api_views import get_user_from_token
+    user = get_user_from_token(request)
+    if not user:
+        return JsonResponse({'success': False, 'message': 'Unauthorized'}, status=401)
+
+    try:
+        data = _build_daily_summary_data(request, user=user)
+        company = data.get('company')
+        return JsonResponse({
+            'success': True,
+            'title': data['title'],
+            'company_name': company.company_name if company else '',
+            'branch_id': data['branch_id'],
+            'selected_branch_name': data['selected_branch_name'],
+            'from_date': data['from_date'],
+            'to_date': data['to_date'],
+            'from_date_display': data['from_date_display'],
+            'to_date_display': data['to_date_display'],
+            'report_date': data['report_date'],
+            'currency_symbol': data['currency_symbol'],
+            'summary': _serialize_dsr_dict({
+                'total_sales_amount': data['total_sales_amount'],
+                'total_sales_received': data['total_sales_received'],
+                'cash_collected': data['cash_collected'],
+                'card_collected': data['card_collected'],
+                'digital_collected': data['digital_collected'],
+                'total_inflow': data['total_inflow'],
+                'cash_expense_paid': data['cash_expense_paid'],
+                'cash_purchase_paid': data['cash_purchase_paid'],
+                'total_cash_out': data['total_cash_out'],
+                'net_cash_in_hand': data['net_cash_in_hand'],
+            }),
+            'sales_rows': _serialize_dsr_dict(data['sales_rows']),
+            'sales_totals': _serialize_dsr_dict(data['sales_totals']),
+            'stock_rows': _serialize_dsr_dict(data['stock_rows']),
+            'stock_totals': _serialize_dsr_dict(data['stock_totals']),
+            'expense_rows': _serialize_dsr_dict(data['expense_rows']),
+            'expense_totals': _serialize_dsr_dict(data['expense_totals']),
+            'collection_rows': _serialize_dsr_dict(data['collection_rows']),
+            'collection_totals': _serialize_dsr_dict(data['collection_totals']),
+            'purchase_rows': _serialize_dsr_dict(data['purchase_rows']),
+            'purchase_totals': _serialize_dsr_dict(data['purchase_totals']),
+        })
+    except Exception as e:
+        return JsonResponse({'success': False, 'message': str(e)}, status=500)
+
+
+@csrf_exempt
+def api_report_daily_summary_pdf(request):
+    """Mobile API: WeasyPrint PDF for Daily Summary Report (DSR)."""
+    if request.method != 'GET':
+        return JsonResponse({'success': False, 'message': 'Only GET method is allowed'}, status=405)
+
+    from client_management.api_views import get_user_from_token
+    user = get_user_from_token(request)
+    if not user:
+        return JsonResponse({'success': False, 'message': 'Unauthorized'}, status=401)
+
+    try:
+        context = _build_daily_summary_data(request, user=user)
+        pdf_bytes = _render_daily_summary_pdf_bytes(request, context)
+        clean_from = str(context['from_date']).replace(' ', '_')
+        clean_to = str(context['to_date']).replace(' ', '_')
+        filename = f"Daily_Summary_Report_{clean_from}_to_{clean_to}.pdf"
+        response = HttpResponse(pdf_bytes, content_type='application/pdf')
+        response['Content-Disposition'] = f'inline; filename="{filename}"'
+        return response
+    except Exception as e:
+        return JsonResponse({'success': False, 'message': str(e)}, status=500)
 
 
 @login_required

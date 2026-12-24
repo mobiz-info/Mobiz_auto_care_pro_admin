@@ -507,7 +507,7 @@ class CustomerForm(forms.ModelForm):
         super().__init__(*args, **kwargs)
         
         # Exclude deleted or Workshop/Painting customer types
-        self.fields['customer_type'].queryset = CustomerType.objects.filter(is_deleted=False).exclude(name__icontains='Workshop')
+        self.fields['customer_type'].queryset = CustomerType.objects.filter(is_deleted=False).exclude(name__icontains='Workshop').order_by('auto_id')
         
         # Restrict branches based on role
         if self.request and hasattr(self.request.user, 'profile') and self.request.user.profile.company:

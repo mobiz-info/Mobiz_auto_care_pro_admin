@@ -9,10 +9,18 @@
 <div class="list-container">
 
     <!-- Header -->
-    <div class="list-header">
-        <form method="GET" class="search-wrapper">
-            <i class="ph ph-magnifying-glass search-icon"></i>
-            <input type="text" name="search" value="{{search}}" placeholder="Search Vehicle Brand..." class="search-input">
+    <div class="list-header" style="gap: 12px; flex-wrap: wrap;">
+        <form method="GET" style="display: flex; align-items: center; gap: 10px; flex-wrap: wrap; flex: 1;">
+            <div class="search-wrapper">
+                <i class="ph ph-magnifying-glass search-icon"></i>
+                <input type="text" name="search" value="{{search}}" placeholder="Search Brand, Make, Segment, Company..." class="search-input">
+            </div>
+            <select name="created_by" onchange="this.form.submit()" style="height: 40px; padding: 0 12px; border: 1px solid #e2e8f0; border-radius: 10px; font-size: 0.875rem; color: #334155; background: #fff; cursor: pointer;">
+                <option value="" {% if not created_by %}selected{% endif %}>All Creators</option>
+                <option value="client" {% if created_by == 'client' %}selected{% endif %}>Client / Branch Created</option>
+                <option value="superadmin" {% if created_by == 'superadmin' %}selected{% endif %}>Super Admin</option>
+                <option value="system" {% if created_by == 'system' %}selected{% endif %}>System / Seeded</option>
+            </select>
         </form>
 
         <a href="{% url 'vehicle_brand_model_create' %}" class="btn-create">
@@ -25,17 +33,19 @@
         <table class="premium-table">
             <thead>
                 <tr>
-                    <th style="width: 80px;">#</th>
+                    <th style="width: 70px;">#</th>
                     <th>Vehicle Segment</th>
                     <th>Vehicle Make</th>
                     <th>Vehicle Brand/Model Name</th>
+                    <th>Created By</th>
+                    <th>Created Date</th>
                     <th style="text-align:right;">Action</th>
                 </tr>
             </thead>
             <tbody>
                 {% for obj in page_obj %}
                 <tr>
-                    <td style="color:#94a3b8;">{{ forloop.counter }}</td>
+                    <td style="color:#94a3b8;">{{ page_obj.start_index|add:forloop.counter0 }}</td>
 
                     <td style="color:#475569;">
                         {{ obj.vehicle_type_model.vehicle_type.name }} - {{ obj.vehicle_type_model.name }}
@@ -47,6 +57,22 @@
 
                     <td style="font-weight:600; color:#1e293b;">
                         {{ obj.name }}
+                    </td>
+
+                    <td>
+                        {% if obj.creator_badge_type == 'client' %}
+                            <div style="font-weight:600; color:#0f172a; font-size:0.85rem;">{{ obj.creator_company_name }}</div>
+                            <div style="font-size:0.75rem; color:#64748b;">{{ obj.creator_user_label }}</div>
+                        {% elif obj.creator_badge_type == 'superadmin' %}
+                            <span style="background:#eef2ff; color:#4338ca; font-size:0.75rem; font-weight:600; padding:3px 10px; border-radius:20px;">Super Admin</span>
+                            <div style="font-size:0.72rem; color:#94a3b8; margin-top:2px;">{{ obj.creator_user_label }}</div>
+                        {% else %}
+                            <span style="background:#f1f5f9; color:#64748b; font-size:0.75rem; font-weight:600; padding:3px 10px; border-radius:20px;">System</span>
+                        {% endif %}
+                    </td>
+
+                    <td style="color:#64748b; font-size:0.82rem; white-space:nowrap;">
+                        {{ obj.date_added|date:"d M Y" }}
                     </td>
 
                     <!-- Actions -->
@@ -63,7 +89,7 @@
                 </tr>
                 {% empty %}
                 <tr>
-                    <td colspan="5" style="text-align:center; padding:40px; color:#94a3b8;">
+                    <td colspan="7" style="text-align:center; padding:40px; color:#94a3b8;">
                         <i class="ph ph-car" style="font-size:3rem; display:block; margin-bottom:10px;"></i>
                         No vehicle brands found.
                     </td>
@@ -77,13 +103,13 @@
     {% if page_obj.paginator.num_pages > 1 %}
     <div class="pagination">
         {% if page_obj.has_previous %}
-            <a href="?page={{ page_obj.previous_page_number }}&search={{search}}" class="page-link">Previous</a>
+            <a href="?page={{ page_obj.previous_page_number }}&search={{search|urlencode}}&created_by={{created_by}}" class="page-link">Previous</a>
         {% endif %}
 
         <span>Page {{ page_obj.number }} of {{ page_obj.paginator.num_pages }}</span>
 
         {% if page_obj.has_next %}
-            <a href="?page={{ page_obj.next_page_number }}&search={{search}}" class="page-link">Next</a>
+            <a href="?page={{ page_obj.next_page_number }}&search={{search|urlencode}}&created_by={{created_by}}" class="page-link">Next</a>
         {% endif %}
     </div>
     {% endif %}

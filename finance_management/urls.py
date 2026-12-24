@@ -41,6 +41,8 @@ urlpatterns = [
     path('reports/daily-summary-report/', views.daily_summary_report, name='daily_summary_report'),
     path('reports/daily-summary-report/pdf/', views.daily_summary_report_pdf, name='daily_summary_report_pdf'),
     path('daily-summary-report/', views.daily_summary_report),
+    path('api/reports/daily-summary/', views.api_report_daily_summary, name='api_report_daily_summary'),
+    path('api/reports/daily-summary/pdf/', views.api_report_daily_summary_pdf, name='api_report_daily_summary_pdf'),
     path('reports/payment-type/', views.payment_type_report, name='payment_type_report'),
     path('reports/collection-report/', views.collection_report, name='collection_report'),
     path('collection-report/', views.collection_report),

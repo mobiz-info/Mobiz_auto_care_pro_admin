@@ -202,13 +202,13 @@ document.addEventListener('DOMContentLoaded', function() {
                 }
             }
 
-            // Toggle Corporate fields (Tax Number & TIN Number)
-            const isCorporate = selectedText.includes('corporate');
+            // Toggle Corporate / B2G fields (Tax Number & TIN Number)
+            const isCorporateOrGovt = selectedText.includes('corporate') || selectedText.includes('b2g') || selectedText.includes('govt');
             if (taxGroup) {
-                taxGroup.style.display = isCorporate ? 'block' : 'none';
+                taxGroup.style.display = isCorporateOrGovt ? 'block' : 'none';
             }
             if (tinGroup) {
-                tinGroup.style.display = isCorporate ? 'block' : 'none';
+                tinGroup.style.display = isCorporateOrGovt ? 'block' : 'none';
             }
         }
     }
