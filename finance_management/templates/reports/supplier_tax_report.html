@@ -571,16 +571,6 @@
         display: inline-block;
     }
 
-    .rate-pill {
-        font-weight: 800;
-        color: #4338ca;
-        background: #e0e7ff;
-        padding: 5px 10px;
-        border-radius: 8px;
-        font-size: 0.86rem;
-        display: inline-block;
-    }
-
     .type-badge {
         padding: 4px 8px;
         border-radius: 6px;
@@ -670,7 +660,7 @@
     <div class="report-header">
         <div class="report-title">
             <h2>Supplier Tax Report</h2>
-            <p>Supplier-wise Input Tax (ITC), GST/VAT breakdown, taxable purchase values, and rate slabs</p>
+            <p>Supplier-wise Input Tax (ITC), GST/VAT breakdown, and taxable purchase values</p>
 
             <div style="display: flex; flex-wrap: wrap; align-items: center; gap: 10px; margin-top: 14px;">
                 <div class="period-pill">
@@ -867,13 +857,6 @@
             <i class="ph ph-receipt"></i>
             Invoice-wise Details
             <span class="tab-count-badge">{{ purchases|length }}</span>
-        </button>
-
-        <button type="button" class="tab-btn {% if active_tab == 'rates' %}active{% endif %}"
-            data-tab="rates" onclick="switchTab('rates')">
-            <i class="ph ph-percent"></i>
-            Tax Rate Slabs
-            <span class="tab-count-badge">{{ rate_summary|length }}</span>
         </button>
     </div>
 
@@ -1223,139 +1206,6 @@
         </div>
     </div>
 
-    <!-- 3. Tax Rate Slabs Table -->
-    <div class="table-card" id="ratesTableSection" style="{% if active_tab != 'rates' %}display: none;{% endif %}">
-        <div class="table-header">
-            <div>
-                <h3>Tax Rate Slab Summary</h3>
-                <span>Line-item breakdown grouped by tax percentage for GST / VAT return reconciliation</span>
-            </div>
-            <div>
-                <span class="tab-count-badge">Slabs: {{ rate_summary|length }}</span>
-            </div>
-        </div>
-
-        <div class="table-wrapper">
-            <table class="premium-table" id="taxRatesTable">
-                <thead>
-                    <tr>
-                        <th style="width: 45px;">#</th>
-                        <th>Tax Rate</th>
-                        <th style="text-align: center;">Invoices</th>
-                        <th style="text-align: center;">Line Items</th>
-                        <th style="text-align: right;">Taxable Value</th>
-                        {% if is_india %}
-                        <th style="text-align: right; color: #059669;">CGST</th>
-                        <th style="text-align: right; color: #0d9488;">SGST</th>
-                        <th style="text-align: right; color: #b45309;">IGST</th>
-                        {% else %}
-                        <th style="text-align: right; color: #4338ca;">{{ single_tax_name }}</th>
-                        {% endif %}
-                        <th style="text-align: right;">Total Tax</th>
-                        <th style="text-align: right;">Total Value (Inc. Tax)</th>
-                    </tr>
-                </thead>
-                <tbody>
-                    {% for r in rate_summary %}
-                    <tr>
-                        <td style="color: #94a3b8;">{{ forloop.counter }}</td>
-                        <td>
-                            <span class="rate-pill">{{ r.tax_percent|floatformat:2 }}%</span>
-                        </td>
-                        <td style="text-align: center; font-weight: 600;">{{ r.invoice_count }}</td>
-                        <td style="text-align: center; color: #475569;">{{ r.item_count }}</td>
-                        <td style="text-align: right; font-weight: 600; color: #0f172a;">
-                            {{ currency_symbol }}{{ r.taxable_amount|floatformat:2 }}
-                        </td>
-                        {% if is_india %}
-                        <td style="text-align: right;">
-                            {% if r.cgst_amount > 0 %}
-                            <span class="tax-badge-cgst">{{ currency_symbol }}{{ r.cgst_amount|floatformat:2 }}</span>
-                            {% else %}
-                            <span class="tax-badge-zero">{{ currency_symbol }}0.00</span>
-                            {% endif %}
-                        </td>
-                        <td style="text-align: right;">
-                            {% if r.sgst_amount > 0 %}
-                            <span class="tax-badge-sgst">{{ currency_symbol }}{{ r.sgst_amount|floatformat:2 }}</span>
-                            {% else %}
-                            <span class="tax-badge-zero">{{ currency_symbol }}0.00</span>
-                            {% endif %}
-                        </td>
-                        <td style="text-align: right;">
-                            {% if r.igst_amount > 0 %}
-                            <span class="tax-badge-igst">{{ currency_symbol }}{{ r.igst_amount|floatformat:2 }}</span>
-                            {% else %}
-                            <span class="tax-badge-zero">{{ currency_symbol }}0.00</span>
-                            {% endif %}
-                        </td>
-                        {% else %}
-                        <td style="text-align: right;">
-                            {% if r.tax_total > 0 %}
-                            <span class="tax-badge-cgst">{{ currency_symbol }}{{ r.tax_total|floatformat:2 }}</span>
-                            {% else %}
-                            <span class="tax-badge-zero">{{ currency_symbol }}0.00</span>
-                            {% endif %}
-                        </td>
-                        {% endif %}
-                        <td style="text-align: right;">
-                            {% if r.tax_total > 0 %}
-                            <span class="tax-badge-total">{{ currency_symbol }}{{ r.tax_total|floatformat:2 }}</span>
-                            {% else %}
-                            <span class="tax-badge-zero">{{ currency_symbol }}0.00</span>
-                            {% endif %}
-                        </td>
-                        <td style="text-align: right;">
-                            <span class="amount-text">{{ currency_symbol }}{{ r.grand_total|floatformat:2 }}</span>
-                        </td>
-                    </tr>
-                    {% empty %}
-                    <tr>
-                        <td colspan="{% if is_india %}10{% else %}8{% endif %}">
-                            <div class="empty-state">
-                                <i class="ph ph-percent"></i>
-                                <h4>No Tax Rate Data Found</h4>
-                                <p>No purchase line items found for the selected filters.</p>
-                            </div>
-                        </td>
-                    </tr>
-                    {% endfor %}
-                </tbody>
-                {% if rate_summary %}
-                <tfoot>
-                    <tr style="background: #f8fafc; font-weight: 700; border-top: 2px solid #cbd5e1;">
-                        <td colspan="4" style="text-align: right; color: #475569; padding: 16px;">Totals:</td>
-                        <td style="text-align: right; color: #0f172a; padding: 16px;">
-                            {{ currency_symbol }}{{ rate_total_taxable|floatformat:2 }}
-                        </td>
-                        {% if is_india %}
-                        <td style="text-align: right; color: #059669; padding: 16px;">
-                            {{ currency_symbol }}{{ rate_total_cgst|floatformat:2 }}
-                        </td>
-                        <td style="text-align: right; color: #0d9488; padding: 16px;">
-                            {{ currency_symbol }}{{ rate_total_sgst|floatformat:2 }}
-                        </td>
-                        <td style="text-align: right; color: #b45309; padding: 16px;">
-                            {{ currency_symbol }}{{ rate_total_igst|floatformat:2 }}
-                        </td>
-                        {% else %}
-                        <td style="text-align: right; color: #4338ca; padding: 16px;">
-                            {{ currency_symbol }}{{ rate_total_tax|floatformat:2 }}
-                        </td>
-                        {% endif %}
-                        <td style="text-align: right; color: #4338ca; padding: 16px;">
-                            {{ currency_symbol }}{{ rate_total_tax|floatformat:2 }}
-                        </td>
-                        <td style="text-align: right; color: #0f172a; padding: 16px;">
-                            {{ currency_symbol }}{{ rate_total_grand|floatformat:2 }}
-                        </td>
-                    </tr>
-                </tfoot>
-                {% endif %}
-            </table>
-        </div>
-    </div>
-
 </div>
 
 <script>
@@ -1368,7 +1218,6 @@
 
         document.getElementById('summaryTableSection').style.display = tabName === 'summary' ? 'block' : 'none';
         document.getElementById('invoicesTableSection').style.display = tabName === 'invoices' ? 'block' : 'none';
-        document.getElementById('ratesTableSection').style.display = tabName === 'rates' ? 'block' : 'none';
     }
 
     function viewSupplierInvoices(supplierId) {
@@ -1385,8 +1234,7 @@
         const activeTab = document.getElementById('activeTabInput').value;
         const tableMap = {
             summary: 'supplierSummaryTable',
-            invoices: 'supplierInvoicesTable',
-            rates: 'taxRatesTable'
+            invoices: 'supplierInvoicesTable'
         };
         const table = document.getElementById(tableMap[activeTab] || 'supplierSummaryTable');
         if (!table) return;

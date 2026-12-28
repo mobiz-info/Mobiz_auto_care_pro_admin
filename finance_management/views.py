@@ -4634,7 +4634,7 @@ def supplier_tax_report(request):
     role = user.profile.role.name if hasattr(user, 'profile') and user.profile.role else None
 
     from tax_management.models import Tax, CompanyTax
-    from master.models import PurchaseInvoice, PurchaseInvoiceItem, Supplier, Country
+    from master.models import PurchaseInvoice, Supplier, Country
 
     today = timezone.localdate() if hasattr(timezone, 'localdate') else timezone.now().date()
     first_of_month = today.replace(day=1)
@@ -4657,7 +4657,7 @@ def supplier_tax_report(request):
     purchase_type = request.GET.get('purchase_type', 'all').strip()
     search = request.GET.get('search', '').strip()
     active_tab = request.GET.get('tab', 'summary').strip()
-    if active_tab not in ('summary', 'invoices', 'rates'):
+    if active_tab not in ('summary', 'invoices'):
         active_tab = 'summary'
 
     company = None
@@ -4835,62 +4835,6 @@ def supplier_tax_report(request):
     total_suppliers_count = len(supplier_summary)
     registered_suppliers_count = sum(1 for s in supplier_summary if s['is_registered'])
 
-    # Tax Rate / Slab summary from PurchaseInvoiceItem
-    rate_map = {}
-    items_qs = PurchaseInvoiceItem.objects.filter(
-        purchase_invoice__in=purchases,
-        is_deleted=False
-    ).select_related('purchase_invoice')
-
-    for item in items_qs:
-        rate_val = (item.tax_percent or Decimal('0.00')).quantize(Decimal('0.01'))
-        line_sub = (item.rate or Decimal('0.00')) * (item.quantity or Decimal('0.00'))
-        line_tax = item.tax_amount or Decimal('0.00')
-        line_total = item.total_including_tax or (line_sub + line_tax)
-        cgst, sgst, igst = split_tax(line_tax)
-
-        if rate_val not in rate_map:
-            rate_map[rate_val] = {
-                'tax_percent': rate_val,
-                'item_count': 0,
-                'invoice_ids': set(),
-                'taxable_amount': Decimal('0.00'),
-                'cgst_amount': Decimal('0.00'),
-                'sgst_amount': Decimal('0.00'),
-                'igst_amount': Decimal('0.00'),
-                'tax_total': Decimal('0.00'),
-                'grand_total': Decimal('0.00'),
-            }
-
-        bucket = rate_map[rate_val]
-        bucket['item_count'] += 1
-        bucket['invoice_ids'].add(item.purchase_invoice_id)
-        bucket['taxable_amount'] += line_sub
-        bucket['cgst_amount'] += cgst
-        bucket['sgst_amount'] += sgst
-        bucket['igst_amount'] += igst
-        bucket['tax_total'] += line_tax
-        bucket['grand_total'] += line_total
-
-    rate_summary = []
-    rate_total_taxable = Decimal('0.00')
-    rate_total_cgst = Decimal('0.00')
-    rate_total_sgst = Decimal('0.00')
-    rate_total_igst = Decimal('0.00')
-    rate_total_tax = Decimal('0.00')
-    rate_total_grand = Decimal('0.00')
-
-    for _, bucket in sorted(rate_map.items(), key=lambda kv: kv[0]):
-        bucket['invoice_count'] = len(bucket['invoice_ids'])
-        del bucket['invoice_ids']
-        rate_summary.append(bucket)
-        rate_total_taxable += bucket['taxable_amount']
-        rate_total_cgst += bucket['cgst_amount']
-        rate_total_sgst += bucket['sgst_amount']
-        rate_total_igst += bucket['igst_amount']
-        rate_total_tax += bucket['tax_total']
-        rate_total_grand += bucket['grand_total']
-
     company_taxes = []
     if company:
         company_taxes = CompanyTax.objects.filter(
@@ -4900,7 +4844,6 @@ def supplier_tax_report(request):
     context = {
         'supplier_summary': supplier_summary,
         'purchases': purchases_list,
-        'rate_summary': rate_summary,
         'suppliers': suppliers_qs,
         'branches': branches,
         'country': country,
@@ -4922,12 +4865,6 @@ def supplier_tax_report(request):
         'total_cgst': total_cgst,
         'total_sgst': total_sgst,
         'total_igst': total_igst,
-        'rate_total_taxable': rate_total_taxable,
-        'rate_total_cgst': rate_total_cgst,
-        'rate_total_sgst': rate_total_sgst,
-        'rate_total_igst': rate_total_igst,
-        'rate_total_tax': rate_total_tax,
-        'rate_total_grand': rate_total_grand,
         'from_date': from_date,
         'to_date': to_date,
         'branch_id': branch_id,
