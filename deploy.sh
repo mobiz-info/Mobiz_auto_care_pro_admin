@@ -29,7 +29,7 @@ git push origin main
 
 # 3. Connect to Server, Pull, Migrate, and Restart
 echo "🌐 Connecting to server (68.183.94.11)..."
-sshpass -p 'mobiz321@' ssh -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null root@68.183.94.11 "bash -s" << 'EOF'
+sshpass -p 'tfeS6jHq%7ogde9UxkeYHZ' ssh -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null root@68.183.94.11 "bash -s" << 'EOF'
 set -e
 echo "📥 Pulling latest code on server..."
 cd /home/mobiz/webapps/car_wash/live

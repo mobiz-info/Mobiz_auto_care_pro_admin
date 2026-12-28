@@ -1,0 +1,1421 @@
+{% extends 'base.html' %}
+
+{% block title %}Supplier Tax Report - Mobiz Autocare Pro{% endblock %}
+{% block page_title %}Supplier Tax Report{% endblock %}
+{% block breadcrumb_active %}Supplier Tax Report{% endblock %}
+
+{% block content %}
+
+<style>
+    .report-wrapper {
+        display: flex;
+        flex-direction: column;
+        gap: 24px;
+    }
+
+    /* Header */
+    .report-header {
+        background: linear-gradient(135deg, #0f766e, #0d9488, #14b8a6);
+        border-radius: 22px;
+        padding: 30px;
+        color: white;
+        position: relative;
+        overflow: hidden;
+        box-shadow: 0 10px 30px rgba(13, 148, 136, 0.22);
+    }
+
+    .report-header::after {
+        content: '';
+        position: absolute;
+        width: 280px;
+        height: 280px;
+        background: rgba(255, 255, 255, 0.08);
+        border-radius: 50%;
+        right: -70px;
+        top: -70px;
+    }
+
+    .report-header::before {
+        content: '';
+        position: absolute;
+        width: 180px;
+        height: 180px;
+        background: rgba(255, 255, 255, 0.05);
+        border-radius: 50%;
+        right: 140px;
+        bottom: -60px;
+    }
+
+    .report-title {
+        position: relative;
+        z-index: 2;
+    }
+
+    .report-title h2 {
+        margin: 0;
+        font-size: 2rem;
+        font-weight: 700;
+        letter-spacing: -0.5px;
+    }
+
+    .report-title p {
+        margin-top: 8px;
+        color: rgba(255, 255, 255, 0.88);
+        font-size: 0.95rem;
+        margin-bottom: 0;
+    }
+
+    .period-pill {
+        display: inline-flex;
+        align-items: center;
+        gap: 8px;
+        background: rgba(255, 255, 255, 0.16);
+        backdrop-filter: blur(8px);
+        border: 1px solid rgba(255, 255, 255, 0.24);
+        padding: 6px 14px;
+        border-radius: 20px;
+        font-size: 0.85rem;
+        font-weight: 500;
+    }
+
+    /* KPI Summary Cards */
+    .summary-grid {
+        display: grid;
+        grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
+        gap: 16px;
+    }
+
+    .summary-card {
+        background: white;
+        border-radius: 18px;
+        padding: 20px;
+        position: relative;
+        overflow: hidden;
+        border: 1px solid #e2e8f0;
+        box-shadow: 0 4px 18px rgba(15, 23, 42, 0.05);
+        transition: 0.3s;
+    }
+
+    .summary-card:hover {
+        transform: translateY(-3px);
+        box-shadow: 0 8px 24px rgba(15, 23, 42, 0.08);
+    }
+
+    .summary-card::before {
+        content: '';
+        position: absolute;
+        top: 0;
+        left: 0;
+        width: 5px;
+        height: 100%;
+    }
+
+    .summary-card.suppliers::before { background: #0f766e; }
+    .summary-card.taxable::before { background: #0284c7; }
+    .summary-card.cgst::before { background: #059669; }
+    .summary-card.sgst::before { background: #0d9488; }
+    .summary-card.igst::before { background: #d97706; }
+    .summary-card.input-tax::before { background: #4f46e5; }
+    .summary-card.grand::before { background: #0f172a; }
+    .summary-card.balance::before { background: #dc2626; }
+
+    .summary-top {
+        display: flex;
+        justify-content: space-between;
+        align-items: center;
+    }
+
+    .summary-label {
+        color: #64748b;
+        font-size: 0.84rem;
+        font-weight: 600;
+    }
+
+    .summary-icon {
+        width: 42px;
+        height: 42px;
+        border-radius: 12px;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        font-size: 1.2rem;
+    }
+
+    .summary-card.suppliers .summary-icon { background: #ccfbf1; color: #0f766e; }
+    .summary-card.taxable .summary-icon { background: #e0f2fe; color: #0284c7; }
+    .summary-card.cgst .summary-icon { background: #d1fae5; color: #059669; }
+    .summary-card.sgst .summary-icon { background: #ccfbf1; color: #0d9488; }
+    .summary-card.igst .summary-icon { background: #fef3c7; color: #b45309; }
+    .summary-card.input-tax .summary-icon { background: #e0e7ff; color: #4338ca; }
+    .summary-card.grand .summary-icon { background: #f1f5f9; color: #0f172a; }
+    .summary-card.balance .summary-icon { background: #fee2e2; color: #dc2626; }
+
+    .summary-value {
+        margin-top: 12px;
+        font-size: 1.5rem;
+        font-weight: 700;
+        color: #0f172a;
+        line-height: 1.2;
+    }
+
+    .summary-subtext {
+        margin-top: 6px;
+        font-size: 0.78rem;
+        color: #94a3b8;
+        font-weight: 500;
+    }
+
+    /* Filter Card */
+    .filter-card {
+        background: white;
+        border-radius: 18px;
+        padding: 22px;
+        box-shadow: 0 4px 18px rgba(15, 23, 42, 0.06);
+        border: 1px solid #e2e8f0;
+    }
+
+    .filter-form {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 12px;
+        align-items: center;
+    }
+
+    .filter-group {
+        position: relative;
+        flex: 1;
+        min-width: 230px;
+    }
+
+    .search-input {
+        width: 100%;
+        height: 44px;
+        border-radius: 12px;
+        border: 1px solid #cbd5e1;
+        background: #f8fafc;
+        padding: 0 16px 0 42px;
+        font-size: 0.9rem;
+        transition: 0.25s;
+    }
+
+    .search-input:focus {
+        outline: none;
+        border-color: #0d9488;
+        background: white;
+        box-shadow: 0 0 0 4px rgba(13, 148, 136, 0.1);
+    }
+
+    .search-icon {
+        position: absolute;
+        left: 14px;
+        top: 50%;
+        transform: translateY(-50%);
+        color: #64748b;
+        font-size: 1.05rem;
+    }
+
+    .date-group {
+        display: flex;
+        align-items: center;
+        gap: 6px;
+    }
+
+    .date-label {
+        font-size: 0.8rem;
+        font-weight: 600;
+        color: #64748b;
+        white-space: nowrap;
+    }
+
+    .date-input,
+    .select-filter {
+        height: 44px;
+        border-radius: 12px;
+        border: 1px solid #cbd5e1;
+        background: #f8fafc;
+        padding: 0 12px;
+        font-size: 0.88rem;
+        transition: 0.25s;
+    }
+
+    .select-filter {
+        min-width: 150px;
+        cursor: pointer;
+    }
+
+    .date-input:focus,
+    .select-filter:focus {
+        outline: none;
+        border-color: #0d9488;
+        background: white;
+        box-shadow: 0 0 0 4px rgba(13, 148, 136, 0.1);
+    }
+
+    .filter-btn {
+        height: 44px;
+        padding: 0 20px;
+        border: none;
+        border-radius: 12px;
+        background: linear-gradient(135deg, #0f766e, #0d9488);
+        color: white;
+        font-weight: 600;
+        cursor: pointer;
+        transition: 0.25s;
+        display: inline-flex;
+        align-items: center;
+        gap: 8px;
+        white-space: nowrap;
+    }
+
+    .filter-btn:hover {
+        transform: translateY(-2px);
+        box-shadow: 0 8px 20px rgba(13, 148, 136, 0.25);
+    }
+
+    .btn-secondary {
+        background: #f1f5f9;
+        color: #475569;
+        border: 1px solid #cbd5e1;
+        text-decoration: none;
+        height: 44px;
+        padding: 0 16px;
+        border-radius: 12px;
+        font-weight: 600;
+        display: inline-flex;
+        align-items: center;
+        gap: 6px;
+        transition: 0.25s;
+    }
+
+    .btn-secondary:hover {
+        background: #e2e8f0;
+        color: #1e293b;
+        transform: translateY(-1px);
+    }
+
+    .btn-export {
+        background: #065f46;
+        color: white;
+        border: none;
+        height: 44px;
+        padding: 0 16px;
+        border-radius: 12px;
+        font-weight: 600;
+        cursor: pointer;
+        display: inline-flex;
+        align-items: center;
+        gap: 8px;
+        transition: 0.25s;
+    }
+
+    .btn-export:hover {
+        background: #047857;
+        transform: translateY(-1px);
+    }
+
+    .btn-print {
+        background: #0f172a;
+        color: white;
+        border: none;
+        height: 44px;
+        padding: 0 16px;
+        border-radius: 12px;
+        font-weight: 600;
+        cursor: pointer;
+        display: inline-flex;
+        align-items: center;
+        gap: 8px;
+        transition: 0.25s;
+    }
+
+    .btn-print:hover {
+        background: #1e293b;
+        transform: translateY(-1px);
+    }
+
+    /* Tabs */
+    .tabs-container {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 10px;
+        border-bottom: 2px solid #e2e8f0;
+        padding-bottom: 2px;
+    }
+
+    .tab-btn {
+        padding: 12px 20px;
+        border: none;
+        background: none;
+        font-size: 0.93rem;
+        font-weight: 700;
+        color: #64748b;
+        cursor: pointer;
+        position: relative;
+        display: inline-flex;
+        align-items: center;
+        gap: 8px;
+        border-radius: 10px 10px 0 0;
+        transition: 0.2s;
+    }
+
+    .tab-btn:hover {
+        color: #0f766e;
+        background: #f8fafc;
+    }
+
+    .tab-btn.active {
+        color: #0f766e;
+        background: white;
+    }
+
+    .tab-btn.active::after {
+        content: '';
+        position: absolute;
+        bottom: -4px;
+        left: 0;
+        width: 100%;
+        height: 3px;
+        background: #0f766e;
+        border-radius: 3px;
+    }
+
+    .tab-count-badge {
+        background: #f1f5f9;
+        color: #475569;
+        padding: 3px 8px;
+        border-radius: 12px;
+        font-size: 0.78rem;
+        font-weight: 700;
+    }
+
+    .tab-btn.active .tab-count-badge {
+        background: #ccfbf1;
+        color: #0f766e;
+    }
+
+    /* Table Card */
+    .table-card {
+        background: white;
+        border-radius: 22px;
+        overflow: hidden;
+        border: 1px solid #e2e8f0;
+        box-shadow: 0 6px 24px rgba(15, 23, 42, 0.05);
+    }
+
+    .table-header {
+        padding: 20px 24px;
+        border-bottom: 1px solid #e2e8f0;
+        display: flex;
+        justify-content: space-between;
+        align-items: center;
+        flex-wrap: wrap;
+        gap: 12px;
+    }
+
+    .table-header h3 {
+        margin: 0;
+        font-size: 1.12rem;
+        color: #0f172a;
+        font-weight: 700;
+    }
+
+    .table-header span {
+        color: #64748b;
+        font-size: 0.86rem;
+    }
+
+    .table-wrapper {
+        overflow-x: auto;
+    }
+
+    .premium-table {
+        width: 100%;
+        border-collapse: collapse;
+    }
+
+    .premium-table thead {
+        background: #f8fafc;
+    }
+
+    .premium-table th {
+        padding: 14px 16px;
+        font-size: 0.78rem;
+        text-transform: uppercase;
+        letter-spacing: 0.4px;
+        color: #64748b;
+        font-weight: 700;
+        border-bottom: 1px solid #e2e8f0;
+        white-space: nowrap;
+    }
+
+    .premium-table td {
+        padding: 14px 16px;
+        border-bottom: 1px solid #f1f5f9;
+        vertical-align: middle;
+        font-size: 0.89rem;
+    }
+
+    .premium-table tbody tr:hover {
+        background: #f0fdfa;
+    }
+
+    .invoice-badge {
+        font-family: monospace;
+        font-weight: 700;
+        color: #0f766e;
+        background: #ccfbf1;
+        padding: 5px 9px;
+        border-radius: 8px;
+        font-size: 0.84rem;
+        text-decoration: none;
+        display: inline-block;
+        transition: 0.2s;
+    }
+
+    .invoice-badge:hover {
+        background: #99f6e4;
+        color: #115e59;
+    }
+
+    .supplier-name {
+        font-weight: 700;
+        color: #0f172a;
+    }
+
+    .supplier-phone {
+        font-size: 0.78rem;
+        color: #64748b;
+        margin-top: 3px;
+    }
+
+    .gst-pill {
+        font-family: monospace;
+        font-weight: 700;
+        font-size: 0.8rem;
+        color: #1e40af;
+        background: #dbeafe;
+        padding: 4px 8px;
+        border-radius: 6px;
+        display: inline-block;
+    }
+
+    .gst-unreg {
+        font-size: 0.76rem;
+        font-weight: 600;
+        color: #92400e;
+        background: #fef3c7;
+        padding: 4px 8px;
+        border-radius: 6px;
+        display: inline-block;
+    }
+
+    .branch-badge {
+        background: #eff6ff;
+        color: #2563eb;
+        padding: 5px 9px;
+        border-radius: 8px;
+        font-size: 0.78rem;
+        font-weight: 600;
+    }
+
+    .tax-badge-cgst {
+        font-weight: 700;
+        color: #059669;
+        background: #d1fae5;
+        padding: 4px 8px;
+        border-radius: 6px;
+        font-size: 0.84rem;
+        display: inline-block;
+    }
+
+    .tax-badge-sgst {
+        font-weight: 700;
+        color: #0d9488;
+        background: #ccfbf1;
+        padding: 4px 8px;
+        border-radius: 6px;
+        font-size: 0.84rem;
+        display: inline-block;
+    }
+
+    .tax-badge-igst {
+        font-weight: 700;
+        color: #b45309;
+        background: #fef3c7;
+        padding: 4px 8px;
+        border-radius: 6px;
+        font-size: 0.84rem;
+        display: inline-block;
+    }
+
+    .tax-badge-total {
+        font-weight: 700;
+        color: #4338ca;
+        background: #e0e7ff;
+        padding: 4px 8px;
+        border-radius: 6px;
+        font-size: 0.86rem;
+        display: inline-block;
+    }
+
+    .tax-badge-zero {
+        font-weight: 600;
+        color: #94a3b8;
+        background: #f8fafc;
+        padding: 4px 8px;
+        border-radius: 6px;
+        font-size: 0.84rem;
+        display: inline-block;
+    }
+
+    .rate-pill {
+        font-weight: 800;
+        color: #0f766e;
+        background: #ccfbf1;
+        padding: 5px 10px;
+        border-radius: 8px;
+        font-size: 0.86rem;
+        display: inline-block;
+    }
+
+    .type-badge {
+        padding: 4px 8px;
+        border-radius: 6px;
+        font-size: 0.74rem;
+        font-weight: 700;
+        text-transform: uppercase;
+        display: inline-block;
+    }
+
+    .type-cash { background: #dcfce7; color: #15803d; }
+    .type-credit { background: #fee2e2; color: #b91c1c; }
+    .type-bill { background: #dbeafe; color: #1d4ed8; }
+
+    .amount-text {
+        font-weight: 700;
+        color: #0f172a;
+        font-size: 0.92rem;
+    }
+
+    .empty-state {
+        text-align: center;
+        padding: 56px 20px;
+    }
+
+    .empty-state i {
+        font-size: 3.3rem;
+        color: #cbd5e1;
+        margin-bottom: 10px;
+    }
+
+    .empty-state h4 {
+        margin: 0;
+        color: #334155;
+        font-size: 1.08rem;
+    }
+
+    .empty-state p {
+        color: #94a3b8;
+        font-size: 0.85rem;
+        margin-top: 6px;
+    }
+
+    @media print {
+        .sidebar,
+        .top-navbar,
+        .filter-card,
+        .btn-print,
+        .btn-export,
+        .btn-secondary,
+        .filter-btn,
+        .tabs-container,
+        .navbar-left,
+        .navbar-right,
+        .no-print {
+            display: none !important;
+        }
+
+        .report-wrapper { gap: 16px; }
+
+        .report-header {
+            background: #0f766e !important;
+            color: white !important;
+            box-shadow: none !important;
+            padding: 20px !important;
+            -webkit-print-color-adjust: exact !important;
+            print-color-adjust: exact !important;
+        }
+
+        .summary-card,
+        .table-card {
+            box-shadow: none !important;
+            border: 1px solid #cbd5e1 !important;
+            break-inside: avoid;
+        }
+
+        .premium-table th {
+            background: #f1f5f9 !important;
+            -webkit-print-color-adjust: exact !important;
+            print-color-adjust: exact !important;
+        }
+    }
+</style>
+
+<div class="report-wrapper">
+
+    <!-- Header -->
+    <div class="report-header">
+        <div class="report-title">
+            <h2>Supplier Tax Report</h2>
+            <p>Supplier-wise Input Tax (ITC), GST/VAT breakdown, taxable purchase values, and rate slabs</p>
+
+            <div style="display: flex; flex-wrap: wrap; align-items: center; gap: 10px; margin-top: 14px;">
+                <div class="period-pill">
+                    <i class="ph ph-calendar"></i>
+                    {% if from_date and to_date %}
+                    <span>Period: {{ from_date }} to {{ to_date }}</span>
+                    {% elif from_date %}
+                    <span>From: {{ from_date }}</span>
+                    {% elif to_date %}
+                    <span>Until: {{ to_date }}</span>
+                    {% else %}
+                    <span>All Time</span>
+                    {% endif %}
+                </div>
+
+                <div class="period-pill">
+                    <i class="ph ph-globe"></i>
+                    <span>{{ country_name }}{% if is_india %} ({{ tax_mode|title }}){% endif %}</span>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- Filter Card -->
+    <div class="filter-card">
+        <form method="GET" class="filter-form" id="supplierTaxFilterForm">
+            <input type="hidden" name="tab" id="activeTabInput" value="{{ active_tab }}">
+
+            <div class="filter-group">
+                <i class="ph ph-magnifying-glass search-icon"></i>
+                <input type="text" name="search" value="{{ search }}" class="search-input"
+                    placeholder="Search supplier, GST #, phone, invoice #...">
+            </div>
+
+            <div class="date-group">
+                <span class="date-label">From:</span>
+                <input type="date" name="from_date" value="{{ from_date }}" class="date-input">
+            </div>
+
+            <div class="date-group">
+                <span class="date-label">To:</span>
+                <input type="date" name="to_date" value="{{ to_date }}" class="date-input">
+            </div>
+
+            {% if branches %}
+            <select name="branch_id" class="select-filter">
+                <option value="">All Branches</option>
+                {% for b in branches %}
+                <option value="{{ b.id }}" {% if branch_id == b.id|stringformat:"s" %}selected{% endif %}>{{ b.name }}</option>
+                {% endfor %}
+            </select>
+            {% endif %}
+
+            <select name="supplier_id" class="select-filter">
+                <option value="">All Suppliers</option>
+                {% for s in suppliers %}
+                <option value="{{ s.id }}" {% if supplier_id == s.id|stringformat:"s" %}selected{% endif %}>{{ s.name }}</option>
+                {% endfor %}
+            </select>
+
+            <select name="gst_filter" class="select-filter">
+                <option value="all" {% if gst_filter == 'all' %}selected{% endif %}>All GST Status</option>
+                <option value="registered" {% if gst_filter == 'registered' %}selected{% endif %}>Registered (Has GST)</option>
+                <option value="unregistered" {% if gst_filter == 'unregistered' %}selected{% endif %}>Unregistered (No GST)</option>
+            </select>
+
+            <select name="tax_filter" class="select-filter">
+                <option value="all" {% if tax_filter == 'all' %}selected{% endif %}>All Invoices</option>
+                <option value="taxed" {% if tax_filter == 'taxed' %}selected{% endif %}>Taxed Only (Tax &gt; 0)</option>
+                <option value="zero" {% if tax_filter == 'zero' %}selected{% endif %}>Zero Tax Only</option>
+            </select>
+
+            <select name="purchase_type" class="select-filter">
+                <option value="all" {% if purchase_type == 'all' %}selected{% endif %}>All Types</option>
+                <option value="CASH" {% if purchase_type == 'CASH' %}selected{% endif %}>Cash</option>
+                <option value="CREDIT" {% if purchase_type == 'CREDIT' %}selected{% endif %}>Credit</option>
+                <option value="BILL_TO_BILL" {% if purchase_type == 'BILL_TO_BILL' %}selected{% endif %}>Bill to Bill</option>
+            </select>
+
+            {% if is_india %}
+            <select name="tax_mode" class="select-filter">
+                <option value="intrastate" {% if tax_mode == 'intrastate' %}selected{% endif %}>Intrastate (CGST + SGST)</option>
+                <option value="interstate" {% if tax_mode == 'interstate' %}selected{% endif %}>Interstate (IGST)</option>
+            </select>
+            {% endif %}
+
+            <button type="submit" class="filter-btn">
+                <i class="ph ph-funnel"></i>
+                Filter
+            </button>
+
+            <a href="{% url 'supplier_tax_report' %}" class="btn-secondary" title="Reset Filters">
+                <i class="ph ph-arrow-counter-clockwise"></i>
+                Reset
+            </a>
+
+            <button type="button" onclick="exportCurrentTableToCSV()" class="btn-export" title="Export as CSV">
+                <i class="ph ph-download-simple"></i>
+                Export CSV
+            </button>
+
+            <button type="button" onclick="window.print()" class="btn-print" title="Print Report">
+                <i class="ph ph-printer"></i>
+                Print
+            </button>
+        </form>
+    </div>
+
+    <!-- Summary KPI Grid -->
+    <div class="summary-grid">
+        <div class="summary-card suppliers">
+            <div class="summary-top">
+                <div class="summary-label">Suppliers</div>
+                <div class="summary-icon"><i class="ph ph-buildings"></i></div>
+            </div>
+            <div class="summary-value">{{ total_suppliers_count }}</div>
+            <div class="summary-subtext">{{ registered_suppliers_count }} GST registered</div>
+        </div>
+
+        <div class="summary-card taxable">
+            <div class="summary-top">
+                <div class="summary-label">Taxable Purchases</div>
+                <div class="summary-icon"><i class="ph ph-chart-bar"></i></div>
+            </div>
+            <div class="summary-value">{{ currency_symbol }}{{ total_taxable|floatformat:2 }}</div>
+            <div class="summary-subtext">{{ taxed_count }} of {{ all_count }} invoices taxed</div>
+        </div>
+
+        {% if is_india %}
+        <div class="summary-card cgst">
+            <div class="summary-top">
+                <div class="summary-label">Input CGST</div>
+                <div class="summary-icon"><i class="ph ph-receipt"></i></div>
+            </div>
+            <div class="summary-value">{{ currency_symbol }}{{ total_cgst|floatformat:2 }}</div>
+        </div>
+
+        <div class="summary-card sgst">
+            <div class="summary-top">
+                <div class="summary-label">Input SGST</div>
+                <div class="summary-icon"><i class="ph ph-receipt"></i></div>
+            </div>
+            <div class="summary-value">{{ currency_symbol }}{{ total_sgst|floatformat:2 }}</div>
+        </div>
+
+        <div class="summary-card igst">
+            <div class="summary-top">
+                <div class="summary-label">Input IGST</div>
+                <div class="summary-icon"><i class="ph ph-airplane"></i></div>
+            </div>
+            <div class="summary-value">{{ currency_symbol }}{{ total_igst|floatformat:2 }}</div>
+        </div>
+        {% endif %}
+
+        <div class="summary-card input-tax">
+            <div class="summary-top">
+                <div class="summary-label">Total Input Tax (ITC)</div>
+                <div class="summary-icon"><i class="ph ph-percent"></i></div>
+            </div>
+            <div class="summary-value">{{ currency_symbol }}{{ total_tax|floatformat:2 }}</div>
+            <div class="summary-subtext">Across {{ purchases|length }} invoice(s)</div>
+        </div>
+
+        <div class="summary-card grand">
+            <div class="summary-top">
+                <div class="summary-label">Total Purchase Value</div>
+                <div class="summary-icon"><i class="ph ph-shopping-bag"></i></div>
+            </div>
+            <div class="summary-value">{{ currency_symbol }}{{ total_grand|floatformat:2 }}</div>
+            <div class="summary-subtext">Paid: {{ currency_symbol }}{{ total_paid|floatformat:2 }}</div>
+        </div>
+
+        <div class="summary-card balance">
+            <div class="summary-top">
+                <div class="summary-label">Balance Payable</div>
+                <div class="summary-icon"><i class="ph ph-wallet"></i></div>
+            </div>
+            <div class="summary-value">{{ currency_symbol }}{{ total_balance|floatformat:2 }}</div>
+            <div class="summary-subtext">Pending supplier dues</div>
+        </div>
+    </div>
+
+    <!-- Navigation Tabs -->
+    <div class="tabs-container">
+        <button type="button" class="tab-btn {% if active_tab == 'summary' %}active{% endif %}"
+            data-tab="summary" onclick="switchTab('summary')">
+            <i class="ph ph-buildings"></i>
+            Supplier-wise Summary
+            <span class="tab-count-badge">{{ supplier_summary|length }}</span>
+        </button>
+
+        <button type="button" class="tab-btn {% if active_tab == 'invoices' %}active{% endif %}"
+            data-tab="invoices" onclick="switchTab('invoices')">
+            <i class="ph ph-receipt"></i>
+            Invoice-wise Details
+            <span class="tab-count-badge">{{ purchases|length }}</span>
+        </button>
+
+        <button type="button" class="tab-btn {% if active_tab == 'rates' %}active{% endif %}"
+            data-tab="rates" onclick="switchTab('rates')">
+            <i class="ph ph-percent"></i>
+            Tax Rate Slabs
+            <span class="tab-count-badge">{{ rate_summary|length }}</span>
+        </button>
+    </div>
+
+    <!-- 1. Supplier-wise Summary Table -->
+    <div class="table-card" id="summaryTableSection" style="{% if active_tab != 'summary' %}display: none;{% endif %}">
+        <div class="table-header">
+            <div>
+                <h3>Supplier-wise Tax Summary</h3>
+                <span>Aggregated purchase values and Input Tax Credit (ITC) grouped by supplier</span>
+            </div>
+            <div>
+                <span class="tab-count-badge">Suppliers: {{ supplier_summary|length }}</span>
+            </div>
+        </div>
+
+        <div class="table-wrapper">
+            <table class="premium-table" id="supplierSummaryTable">
+                <thead>
+                    <tr>
+                        <th style="width: 45px;">#</th>
+                        <th>Supplier</th>
+                        <th>GST / Reg Status</th>
+                        <th style="text-align: center;">Invoices</th>
+                        <th style="text-align: right;">Taxable Value</th>
+                        {% if is_india %}
+                        <th style="text-align: right; color: #059669;">CGST</th>
+                        <th style="text-align: right; color: #0d9488;">SGST</th>
+                        <th style="text-align: right; color: #b45309;">IGST</th>
+                        {% else %}
+                        <th style="text-align: right; color: #4338ca;">{{ single_tax_name }}</th>
+                        {% endif %}
+                        <th style="text-align: right;">Total Tax</th>
+                        <th style="text-align: right;">Grand Total</th>
+                        <th style="text-align: right;">Paid</th>
+                        <th style="text-align: right;">Balance</th>
+                        <th style="text-align: center;" class="no-print">Action</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    {% for row in supplier_summary %}
+                    <tr>
+                        <td style="color: #94a3b8;">{{ forloop.counter }}</td>
+                        <td>
+                            <div class="supplier-name">{{ row.name }}</div>
+                            <div class="supplier-phone">{{ row.phone_no|default:"-" }}</div>
+                        </td>
+                        <td>
+                            {% if row.is_registered %}
+                            <span class="gst-pill">{{ row.gst_no }}</span>
+                            {% else %}
+                            <span class="gst-unreg">Unregistered</span>
+                            {% endif %}
+                        </td>
+                        <td style="text-align: center;">
+                            <strong>{{ row.invoice_count }}</strong>
+                            <div style="font-size: 0.74rem; color: #64748b;">{{ row.taxed_count }} taxed</div>
+                        </td>
+                        <td style="text-align: right; font-weight: 600; color: #0f172a;">
+                            {{ currency_symbol }}{{ row.taxable_amount|floatformat:2 }}
+                        </td>
+                        {% if is_india %}
+                        <td style="text-align: right;">
+                            {% if row.cgst_amount > 0 %}
+                            <span class="tax-badge-cgst">{{ currency_symbol }}{{ row.cgst_amount|floatformat:2 }}</span>
+                            {% else %}
+                            <span class="tax-badge-zero">{{ currency_symbol }}0.00</span>
+                            {% endif %}
+                        </td>
+                        <td style="text-align: right;">
+                            {% if row.sgst_amount > 0 %}
+                            <span class="tax-badge-sgst">{{ currency_symbol }}{{ row.sgst_amount|floatformat:2 }}</span>
+                            {% else %}
+                            <span class="tax-badge-zero">{{ currency_symbol }}0.00</span>
+                            {% endif %}
+                        </td>
+                        <td style="text-align: right;">
+                            {% if row.igst_amount > 0 %}
+                            <span class="tax-badge-igst">{{ currency_symbol }}{{ row.igst_amount|floatformat:2 }}</span>
+                            {% else %}
+                            <span class="tax-badge-zero">{{ currency_symbol }}0.00</span>
+                            {% endif %}
+                        </td>
+                        {% else %}
+                        <td style="text-align: right;">
+                            {% if row.tax_total > 0 %}
+                            <span class="tax-badge-cgst">{{ currency_symbol }}{{ row.tax_total|floatformat:2 }}</span>
+                            {% else %}
+                            <span class="tax-badge-zero">{{ currency_symbol }}0.00</span>
+                            {% endif %}
+                        </td>
+                        {% endif %}
+                        <td style="text-align: right;">
+                            {% if row.tax_total > 0 %}
+                            <span class="tax-badge-total">{{ currency_symbol }}{{ row.tax_total|floatformat:2 }}</span>
+                            {% else %}
+                            <span class="tax-badge-zero">{{ currency_symbol }}0.00</span>
+                            {% endif %}
+                        </td>
+                        <td style="text-align: right;">
+                            <span class="amount-text">{{ currency_symbol }}{{ row.grand_total|floatformat:2 }}</span>
+                        </td>
+                        <td style="text-align: right; color: #059669; font-weight: 600;">
+                            {{ currency_symbol }}{{ row.amount_paid|floatformat:2 }}
+                        </td>
+                        <td style="text-align: right; color: {% if row.balance_to_pay > 0 %}#dc2626{% else %}#64748b{% endif %}; font-weight: 700;">
+                            {{ currency_symbol }}{{ row.balance_to_pay|floatformat:2 }}
+                        </td>
+                        <td style="text-align: center; white-space: nowrap;" class="no-print">
+                            <button type="button" class="btn-secondary"
+                                style="height: 32px; padding: 0 10px; font-size: 0.78rem; cursor: pointer;"
+                                onclick="viewSupplierInvoices('{{ row.supplier_id }}')">
+                                <i class="ph ph-list-bullets"></i>
+                                Invoices
+                            </button>
+                        </td>
+                    </tr>
+                    {% empty %}
+                    <tr>
+                        <td colspan="{% if is_india %}13{% else %}11{% endif %}">
+                            <div class="empty-state">
+                                <i class="ph ph-buildings"></i>
+                                <h4>No Supplier Tax Data Found</h4>
+                                <p>No purchase invoices match the selected date range and filter criteria.</p>
+                            </div>
+                        </td>
+                    </tr>
+                    {% endfor %}
+                </tbody>
+                {% if supplier_summary %}
+                <tfoot>
+                    <tr style="background: #f8fafc; font-weight: 700; border-top: 2px solid #cbd5e1;">
+                        <td colspan="4" style="text-align: right; color: #475569; padding: 16px;">Totals:</td>
+                        <td style="text-align: right; color: #0f172a; padding: 16px;">
+                            {{ currency_symbol }}{{ total_taxable|floatformat:2 }}
+                        </td>
+                        {% if is_india %}
+                        <td style="text-align: right; color: #059669; padding: 16px;">
+                            {{ currency_symbol }}{{ total_cgst|floatformat:2 }}
+                        </td>
+                        <td style="text-align: right; color: #0d9488; padding: 16px;">
+                            {{ currency_symbol }}{{ total_sgst|floatformat:2 }}
+                        </td>
+                        <td style="text-align: right; color: #b45309; padding: 16px;">
+                            {{ currency_symbol }}{{ total_igst|floatformat:2 }}
+                        </td>
+                        {% else %}
+                        <td style="text-align: right; color: #4338ca; padding: 16px;">
+                            {{ currency_symbol }}{{ total_tax|floatformat:2 }}
+                        </td>
+                        {% endif %}
+                        <td style="text-align: right; color: #4338ca; padding: 16px;">
+                            {{ currency_symbol }}{{ total_tax|floatformat:2 }}
+                        </td>
+                        <td style="text-align: right; color: #0f172a; padding: 16px;">
+                            {{ currency_symbol }}{{ total_grand|floatformat:2 }}
+                        </td>
+                        <td style="text-align: right; color: #059669; padding: 16px;">
+                            {{ currency_symbol }}{{ total_paid|floatformat:2 }}
+                        </td>
+                        <td style="text-align: right; color: #dc2626; padding: 16px;">
+                            {{ currency_symbol }}{{ total_balance|floatformat:2 }}
+                        </td>
+                        <td class="no-print"></td>
+                    </tr>
+                </tfoot>
+                {% endif %}
+            </table>
+        </div>
+    </div>
+
+    <!-- 2. Invoice-wise Details Table -->
+    <div class="table-card" id="invoicesTableSection" style="{% if active_tab != 'invoices' %}display: none;{% endif %}">
+        <div class="table-header">
+            <div>
+                <h3>Purchase Invoice Tax Details</h3>
+                <span>Individual supplier invoices with GST number, taxable amount, and tax split</span>
+            </div>
+            <div>
+                <span class="tab-count-badge">Invoices: {{ purchases|length }}</span>
+            </div>
+        </div>
+
+        <div class="table-wrapper">
+            <table class="premium-table" id="supplierInvoicesTable">
+                <thead>
+                    <tr>
+                        <th style="width: 45px;">#</th>
+                        <th>Invoice #</th>
+                        <th>Date</th>
+                        <th>Supplier</th>
+                        <th>GST No</th>
+                        {% if request.user.profile.role.name != 'BRANCH_ADMIN' %}
+                        <th>Branch</th>
+                        {% endif %}
+                        <th style="text-align: center;">Type</th>
+                        <th style="text-align: right;">Taxable</th>
+                        {% if is_india %}
+                        <th style="text-align: right; color: #059669;">CGST</th>
+                        <th style="text-align: right; color: #0d9488;">SGST</th>
+                        <th style="text-align: right; color: #b45309;">IGST</th>
+                        {% else %}
+                        <th style="text-align: right; color: #4338ca;">{{ single_tax_name }}</th>
+                        {% endif %}
+                        <th style="text-align: right;">Total Tax</th>
+                        <th style="text-align: right;">Grand Total</th>
+                        <th style="text-align: right;">Balance</th>
+                        <th style="text-align: center;" class="no-print">Action</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    {% for p in purchases %}
+                    <tr>
+                        <td style="color: #94a3b8;">{{ forloop.counter }}</td>
+                        <td>
+                            <a href="{% url 'purchase_invoice_detail' p.id %}" class="invoice-badge">
+                                {{ p.purchase_inv_number|default:"-" }}
+                            </a>
+                        </td>
+                        <td style="white-space: nowrap; color: #475569;">
+                            {{ p.invoice_date|date:"d M Y" }}
+                        </td>
+                        <td>
+                            <div class="supplier-name">{{ p.supplier.name }}</div>
+                            <div class="supplier-phone">{{ p.supplier.phone_no|default:"-" }}</div>
+                        </td>
+                        <td>
+                            {% if p.supplier.gst_no %}
+                            <span class="gst-pill">{{ p.supplier.gst_no }}</span>
+                            {% else %}
+                            <span class="gst-unreg">Unregistered</span>
+                            {% endif %}
+                        </td>
+                        {% if request.user.profile.role.name != 'BRANCH_ADMIN' %}
+                        <td>
+                            <span class="branch-badge">{{ p.branch.name }}</span>
+                        </td>
+                        {% endif %}
+                        <td style="text-align: center;">
+                            <span class="type-badge {% if p.purchase_type == 'CASH' %}type-cash{% elif p.purchase_type == 'CREDIT' %}type-credit{% else %}type-bill{% endif %}">
+                                {{ p.get_purchase_type_display }}
+                            </span>
+                        </td>
+                        <td style="text-align: right; font-weight: 600; color: #0f172a;">
+                            {{ currency_symbol }}{{ p.subtotal|floatformat:2 }}
+                        </td>
+                        {% if is_india %}
+                        <td style="text-align: right;">
+                            {% if p.cgst_amount > 0 %}
+                            <span class="tax-badge-cgst">{{ currency_symbol }}{{ p.cgst_amount|floatformat:2 }}</span>
+                            {% else %}
+                            <span class="tax-badge-zero">{{ currency_symbol }}0.00</span>
+                            {% endif %}
+                        </td>
+                        <td style="text-align: right;">
+                            {% if p.sgst_amount > 0 %}
+                            <span class="tax-badge-sgst">{{ currency_symbol }}{{ p.sgst_amount|floatformat:2 }}</span>
+                            {% else %}
+                            <span class="tax-badge-zero">{{ currency_symbol }}0.00</span>
+                            {% endif %}
+                        </td>
+                        <td style="text-align: right;">
+                            {% if p.igst_amount > 0 %}
+                            <span class="tax-badge-igst">{{ currency_symbol }}{{ p.igst_amount|floatformat:2 }}</span>
+                            {% else %}
+                            <span class="tax-badge-zero">{{ currency_symbol }}0.00</span>
+                            {% endif %}
+                        </td>
+                        {% else %}
+                        <td style="text-align: right;">
+                            {% if p.tax_total > 0 %}
+                            <span class="tax-badge-cgst">{{ currency_symbol }}{{ p.tax_total|floatformat:2 }}</span>
+                            {% else %}
+                            <span class="tax-badge-zero">{{ currency_symbol }}0.00</span>
+                            {% endif %}
+                        </td>
+                        {% endif %}
+                        <td style="text-align: right;">
+                            {% if p.tax_total > 0 %}
+                            <span class="tax-badge-total">{{ currency_symbol }}{{ p.tax_total|floatformat:2 }}</span>
+                            {% else %}
+                            <span class="tax-badge-zero">{{ currency_symbol }}0.00</span>
+                            {% endif %}
+                        </td>
+                        <td style="text-align: right;">
+                            <span class="amount-text">{{ currency_symbol }}{{ p.grand_total|floatformat:2 }}</span>
+                        </td>
+                        <td style="text-align: right; color: {% if p.balance_to_pay > 0 %}#dc2626{% else %}#64748b{% endif %}; font-weight: 700;">
+                            {{ currency_symbol }}{{ p.balance_to_pay|floatformat:2 }}
+                        </td>
+                        <td style="text-align: center; white-space: nowrap;" class="no-print">
+                            <a href="{% url 'purchase_invoice_detail' p.id %}" class="btn-secondary"
+                                style="height: 32px; padding: 0 10px; font-size: 0.78rem;">
+                                <i class="ph ph-eye"></i>
+                                View
+                            </a>
+                        </td>
+                    </tr>
+                    {% empty %}
+                    <tr>
+                        <td colspan="{% if request.user.profile.role.name != 'BRANCH_ADMIN' %}{% if is_india %}15{% else %}13{% endif %}{% else %}{% if is_india %}14{% else %}12{% endif %}{% endif %}">
+                            <div class="empty-state">
+                                <i class="ph ph-shopping-bag"></i>
+                                <h4>No Purchase Invoices Found</h4>
+                                <p>No supplier purchases match the selected date range and filter criteria.</p>
+                            </div>
+                        </td>
+                    </tr>
+                    {% endfor %}
+                </tbody>
+                {% if purchases %}
+                <tfoot>
+                    <tr style="background: #f8fafc; font-weight: 700; border-top: 2px solid #cbd5e1;">
+                        <td colspan="{% if request.user.profile.role.name != 'BRANCH_ADMIN' %}7{% else %}6{% endif %}"
+                            style="text-align: right; color: #475569; padding: 16px;">Totals:</td>
+                        <td style="text-align: right; color: #0f172a; padding: 16px;">
+                            {{ currency_symbol }}{{ total_taxable|floatformat:2 }}
+                        </td>
+                        {% if is_india %}
+                        <td style="text-align: right; color: #059669; padding: 16px;">
+                            {{ currency_symbol }}{{ total_cgst|floatformat:2 }}
+                        </td>
+                        <td style="text-align: right; color: #0d9488; padding: 16px;">
+                            {{ currency_symbol }}{{ total_sgst|floatformat:2 }}
+                        </td>
+                        <td style="text-align: right; color: #b45309; padding: 16px;">
+                            {{ currency_symbol }}{{ total_igst|floatformat:2 }}
+                        </td>
+                        {% else %}
+                        <td style="text-align: right; color: #4338ca; padding: 16px;">
+                            {{ currency_symbol }}{{ total_tax|floatformat:2 }}
+                        </td>
+                        {% endif %}
+                        <td style="text-align: right; color: #4338ca; padding: 16px;">
+                            {{ currency_symbol }}{{ total_tax|floatformat:2 }}
+                        </td>
+                        <td style="text-align: right; color: #0f172a; padding: 16px;">
+                            {{ currency_symbol }}{{ total_grand|floatformat:2 }}
+                        </td>
+                        <td style="text-align: right; color: #dc2626; padding: 16px;">
+                            {{ currency_symbol }}{{ total_balance|floatformat:2 }}
+                        </td>
+                        <td class="no-print"></td>
+                    </tr>
+                </tfoot>
+                {% endif %}
+            </table>
+        </div>
+    </div>
+
+    <!-- 3. Tax Rate Slabs Table -->
+    <div class="table-card" id="ratesTableSection" style="{% if active_tab != 'rates' %}display: none;{% endif %}">
+        <div class="table-header">
+            <div>
+                <h3>Tax Rate Slab Summary</h3>
+                <span>Line-item breakdown grouped by tax percentage for GST / VAT return reconciliation</span>
+            </div>
+            <div>
+                <span class="tab-count-badge">Slabs: {{ rate_summary|length }}</span>
+            </div>
+        </div>
+
+        <div class="table-wrapper">
+            <table class="premium-table" id="taxRatesTable">
+                <thead>
+                    <tr>
+                        <th style="width: 45px;">#</th>
+                        <th>Tax Rate</th>
+                        <th style="text-align: center;">Invoices</th>
+                        <th style="text-align: center;">Line Items</th>
+                        <th style="text-align: right;">Taxable Value</th>
+                        {% if is_india %}
+                        <th style="text-align: right; color: #059669;">CGST</th>
+                        <th style="text-align: right; color: #0d9488;">SGST</th>
+                        <th style="text-align: right; color: #b45309;">IGST</th>
+                        {% else %}
+                        <th style="text-align: right; color: #4338ca;">{{ single_tax_name }}</th>
+                        {% endif %}
+                        <th style="text-align: right;">Total Tax</th>
+                        <th style="text-align: right;">Total Value (Inc. Tax)</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    {% for r in rate_summary %}
+                    <tr>
+                        <td style="color: #94a3b8;">{{ forloop.counter }}</td>
+                        <td>
+                            <span class="rate-pill">{{ r.tax_percent|floatformat:2 }}%</span>
+                        </td>
+                        <td style="text-align: center; font-weight: 600;">{{ r.invoice_count }}</td>
+                        <td style="text-align: center; color: #475569;">{{ r.item_count }}</td>
+                        <td style="text-align: right; font-weight: 600; color: #0f172a;">
+                            {{ currency_symbol }}{{ r.taxable_amount|floatformat:2 }}
+                        </td>
+                        {% if is_india %}
+                        <td style="text-align: right;">
+                            {% if r.cgst_amount > 0 %}
+                            <span class="tax-badge-cgst">{{ currency_symbol }}{{ r.cgst_amount|floatformat:2 }}</span>
+                            {% else %}
+                            <span class="tax-badge-zero">{{ currency_symbol }}0.00</span>
+                            {% endif %}
+                        </td>
+                        <td style="text-align: right;">
+                            {% if r.sgst_amount > 0 %}
+                            <span class="tax-badge-sgst">{{ currency_symbol }}{{ r.sgst_amount|floatformat:2 }}</span>
+                            {% else %}
+                            <span class="tax-badge-zero">{{ currency_symbol }}0.00</span>
+                            {% endif %}
+                        </td>
+                        <td style="text-align: right;">
+                            {% if r.igst_amount > 0 %}
+                            <span class="tax-badge-igst">{{ currency_symbol }}{{ r.igst_amount|floatformat:2 }}</span>
+                            {% else %}
+                            <span class="tax-badge-zero">{{ currency_symbol }}0.00</span>
+                            {% endif %}
+                        </td>
+                        {% else %}
+                        <td style="text-align: right;">
+                            {% if r.tax_total > 0 %}
+                            <span class="tax-badge-cgst">{{ currency_symbol }}{{ r.tax_total|floatformat:2 }}</span>
+                            {% else %}
+                            <span class="tax-badge-zero">{{ currency_symbol }}0.00</span>
+                            {% endif %}
+                        </td>
+                        {% endif %}
+                        <td style="text-align: right;">
+                            {% if r.tax_total > 0 %}
+                            <span class="tax-badge-total">{{ currency_symbol }}{{ r.tax_total|floatformat:2 }}</span>
+                            {% else %}
+                            <span class="tax-badge-zero">{{ currency_symbol }}0.00</span>
+                            {% endif %}
+                        </td>
+                        <td style="text-align: right;">
+                            <span class="amount-text">{{ currency_symbol }}{{ r.grand_total|floatformat:2 }}</span>
+                        </td>
+                    </tr>
+                    {% empty %}
+                    <tr>
+                        <td colspan="{% if is_india %}10{% else %}8{% endif %}">
+                            <div class="empty-state">
+                                <i class="ph ph-percent"></i>
+                                <h4>No Tax Rate Data Found</h4>
+                                <p>No purchase line items found for the selected filters.</p>
+                            </div>
+                        </td>
+                    </tr>
+                    {% endfor %}
+                </tbody>
+                {% if rate_summary %}
+                <tfoot>
+                    <tr style="background: #f8fafc; font-weight: 700; border-top: 2px solid #cbd5e1;">
+                        <td colspan="4" style="text-align: right; color: #475569; padding: 16px;">Totals:</td>
+                        <td style="text-align: right; color: #0f172a; padding: 16px;">
+                            {{ currency_symbol }}{{ rate_total_taxable|floatformat:2 }}
+                        </td>
+                        {% if is_india %}
+                        <td style="text-align: right; color: #059669; padding: 16px;">
+                            {{ currency_symbol }}{{ rate_total_cgst|floatformat:2 }}
+                        </td>
+                        <td style="text-align: right; color: #0d9488; padding: 16px;">
+                            {{ currency_symbol }}{{ rate_total_sgst|floatformat:2 }}
+                        </td>
+                        <td style="text-align: right; color: #b45309; padding: 16px;">
+                            {{ currency_symbol }}{{ rate_total_igst|floatformat:2 }}
+                        </td>
+                        {% else %}
+                        <td style="text-align: right; color: #4338ca; padding: 16px;">
+                            {{ currency_symbol }}{{ rate_total_tax|floatformat:2 }}
+                        </td>
+                        {% endif %}
+                        <td style="text-align: right; color: #4338ca; padding: 16px;">
+                            {{ currency_symbol }}{{ rate_total_tax|floatformat:2 }}
+                        </td>
+                        <td style="text-align: right; color: #0f172a; padding: 16px;">
+                            {{ currency_symbol }}{{ rate_total_grand|floatformat:2 }}
+                        </td>
+                    </tr>
+                </tfoot>
+                {% endif %}
+            </table>
+        </div>
+    </div>
+
+</div>
+
+<script>
+    function switchTab(tabName) {
+        document.getElementById('activeTabInput').value = tabName;
+
+        document.querySelectorAll('.tab-btn').forEach(btn => {
+            btn.classList.toggle('active', btn.dataset.tab === tabName);
+        });
+
+        document.getElementById('summaryTableSection').style.display = tabName === 'summary' ? 'block' : 'none';
+        document.getElementById('invoicesTableSection').style.display = tabName === 'invoices' ? 'block' : 'none';
+        document.getElementById('ratesTableSection').style.display = tabName === 'rates' ? 'block' : 'none';
+    }
+
+    function viewSupplierInvoices(supplierId) {
+        const form = document.getElementById('supplierTaxFilterForm');
+        const supSelect = form.querySelector('select[name="supplier_id"]');
+        if (supSelect) {
+            supSelect.value = supplierId;
+        }
+        document.getElementById('activeTabInput').value = 'invoices';
+        form.submit();
+    }
+
+    function exportCurrentTableToCSV() {
+        const activeTab = document.getElementById('activeTabInput').value;
+        const tableMap = {
+            summary: 'supplierSummaryTable',
+            invoices: 'supplierInvoicesTable',
+            rates: 'taxRatesTable'
+        };
+        const table = document.getElementById(tableMap[activeTab] || 'supplierSummaryTable');
+        if (!table) return;
+
+        let csv = [];
+        const rows = table.querySelectorAll('tr');
+
+        for (let i = 0; i < rows.length; i++) {
+            const cols = rows[i].querySelectorAll('td, th');
+            if (cols.length === 1 && cols[0].hasAttribute('colspan')) continue;
+
+            let row = [];
+            for (let j = 0; j < cols.length; j++) {
+                if (cols[j].classList.contains('no-print')) continue;
+                let data = cols[j].innerText.replace(/(\r\n|\n|\r)/gm, ' ').replace(/\s+/g, ' ').trim();
+                data = data.replace(/"/g, '""');
+                row.push('"' + data + '"');
+            }
+            if (row.length > 0) {
+                csv.push(row.join(','));
+            }
+        }
+
+        const csvFile = new Blob([csv.join('\n')], { type: 'text/csv;charset=utf-8;' });
+        const downloadLink = document.createElement('a');
+        downloadLink.download = `Supplier_Tax_Report_${activeTab.toUpperCase()}_${new Date().toISOString().slice(0, 10)}.csv`;
+        downloadLink.href = window.URL.createObjectURL(csvFile);
+        downloadLink.style.display = 'none';
+        document.body.appendChild(downloadLink);
+        downloadLink.click();
+        document.body.removeChild(downloadLink);
+    }
+</script>
+
+{% endblock %}

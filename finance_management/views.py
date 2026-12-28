@@ -4628,6 +4628,321 @@ def tax_report(request):
     return render(request, 'reports/tax_report.html', context)
 
 
+@login_required
+def supplier_tax_report(request):
+    user = request.user
+    role = user.profile.role.name if hasattr(user, 'profile') and user.profile.role else None
+
+    from tax_management.models import Tax, CompanyTax
+    from master.models import PurchaseInvoice, PurchaseInvoiceItem, Supplier, Country
+
+    today = timezone.localdate() if hasattr(timezone, 'localdate') else timezone.now().date()
+    first_of_month = today.replace(day=1)
+
+    from_date_param = request.GET.get('from_date')
+    to_date_param = request.GET.get('to_date')
+
+    if from_date_param is None and to_date_param is None:
+        from_date = first_of_month.strftime('%Y-%m-%d')
+        to_date = today.strftime('%Y-%m-%d')
+    else:
+        from_date = (from_date_param or '').strip()
+        to_date = (to_date_param or '').strip()
+
+    branch_id = (request.GET.get('branch_id') or request.GET.get('branch') or '').strip()
+    supplier_id = request.GET.get('supplier_id', '').strip()
+    tax_filter = request.GET.get('tax_filter', 'all').strip()
+    gst_filter = request.GET.get('gst_filter', 'all').strip()
+    tax_mode = request.GET.get('tax_mode', 'intrastate').strip()
+    purchase_type = request.GET.get('purchase_type', 'all').strip()
+    search = request.GET.get('search', '').strip()
+    active_tab = request.GET.get('tab', 'summary').strip()
+    if active_tab not in ('summary', 'invoices', 'rates'):
+        active_tab = 'summary'
+
+    company = None
+    branches = None
+    if role == 'COMPANY_ADMIN' and hasattr(user.profile, 'company') and user.profile.company:
+        company = user.profile.company
+        branches = Branch.objects.filter(company=company, is_deleted=False).order_by('name')
+        suppliers_qs = Supplier.objects.filter(company=company, is_deleted=False).order_by('name')
+    elif role == 'BRANCH_ADMIN' and hasattr(user, 'managed_branch') and user.managed_branch:
+        company = user.managed_branch.company
+        suppliers_qs = Supplier.objects.filter(
+            Q(branch=user.managed_branch) | Q(company=company, branch__isnull=True),
+            is_deleted=False
+        ).order_by('name')
+    else:
+        branches = Branch.objects.filter(is_deleted=False).order_by('name')
+        suppliers_qs = Supplier.objects.filter(is_deleted=False).order_by('name')
+
+    # Resolve Country
+    country = None
+    if company and company.country:
+        country = company.country
+    elif hasattr(user, 'profile') and hasattr(user.profile, 'country') and user.profile.country:
+        country = user.profile.country
+    else:
+        country = Country.objects.filter(name__iexact='India').first()
+
+    country_name = country.name if country else 'India'
+    is_india = (country_name.strip().lower() == 'india')
+    currency_symbol = country.currency_symbol if country and country.currency_symbol else '₹'
+
+    # Query taxes for country
+    country_taxes = []
+    if country:
+        country_taxes = Tax.objects.filter(country=country, is_deleted=False).order_by('name')
+    elif is_india:
+        india_obj = Country.objects.filter(name__iexact='India').first()
+        if india_obj:
+            country_taxes = Tax.objects.filter(country=india_obj, is_deleted=False).order_by('name')
+
+    single_tax_name = 'Tax'
+    for t in country_taxes:
+        tname = t.name.strip().upper()
+        if 'CGST' not in tname and 'SGST' not in tname and 'IGST' not in tname:
+            single_tax_name = t.name
+
+    # Base queryset of PurchaseInvoices
+    purchases = PurchaseInvoice.objects.filter(is_deleted=False).select_related(
+        'supplier', 'branch'
+    ).order_by('-invoice_date', '-date_added')
+
+    if role == 'COMPANY_ADMIN' and company:
+        purchases = purchases.filter(company=company)
+    elif role == 'BRANCH_ADMIN' and hasattr(user, 'managed_branch') and user.managed_branch:
+        purchases = purchases.filter(branch=user.managed_branch)
+
+    if branch_id:
+        purchases = purchases.filter(branch_id=branch_id)
+    if supplier_id:
+        purchases = purchases.filter(supplier_id=supplier_id)
+    if from_date:
+        purchases = purchases.filter(invoice_date__gte=from_date)
+    if to_date:
+        purchases = purchases.filter(invoice_date__lte=to_date)
+    if purchase_type in ('CASH', 'CREDIT', 'BILL_TO_BILL'):
+        purchases = purchases.filter(purchase_type=purchase_type)
+    if gst_filter == 'registered':
+        purchases = purchases.exclude(supplier__gst_no__isnull=True).exclude(supplier__gst_no__exact='')
+    elif gst_filter == 'unregistered':
+        purchases = purchases.filter(Q(supplier__gst_no__isnull=True) | Q(supplier__gst_no__exact=''))
+
+    if search:
+        purchases = purchases.filter(
+            Q(purchase_inv_number__icontains=search) |
+            Q(supplier__name__icontains=search) |
+            Q(supplier__gst_no__icontains=search) |
+            Q(supplier__phone_no__icontains=search)
+        )
+
+    # KPI totals before tax_filter so user sees full picture of taxed vs zero-tax
+    all_count = purchases.count()
+    taxed_count = purchases.filter(tax_total__gt=0).count()
+    zero_tax_count = all_count - taxed_count
+
+    if tax_filter == 'taxed':
+        purchases = purchases.filter(tax_total__gt=0)
+    elif tax_filter == 'zero':
+        purchases = purchases.filter(tax_total=0)
+
+    def split_tax(amount):
+        amt = amount or Decimal('0.00')
+        if is_india:
+            if tax_mode == 'interstate':
+                return Decimal('0.00'), Decimal('0.00'), amt
+            half = (amt / Decimal('2')).quantize(Decimal('0.01'))
+            return half, amt - half, Decimal('0.00')
+        return Decimal('0.00'), Decimal('0.00'), Decimal('0.00')
+
+    # Build invoice list & supplier-wise summary
+    purchases_list = list(purchases)
+    supplier_map = {}
+
+    total_taxable = Decimal('0.00')
+    total_tax = Decimal('0.00')
+    total_grand = Decimal('0.00')
+    total_paid = Decimal('0.00')
+    total_balance = Decimal('0.00')
+    total_cgst = Decimal('0.00')
+    total_sgst = Decimal('0.00')
+    total_igst = Decimal('0.00')
+
+    for p in purchases_list:
+        sub = p.subtotal or Decimal('0.00')
+        tax_amt = p.tax_total or Decimal('0.00')
+        grand = p.grand_total or Decimal('0.00')
+        paid = p.amount_paid or Decimal('0.00')
+        bal = p.balance_to_pay or Decimal('0.00')
+        cgst, sgst, igst = split_tax(tax_amt)
+
+        p.cgst_amount = cgst
+        p.sgst_amount = sgst
+        p.igst_amount = igst
+
+        total_taxable += sub
+        total_tax += tax_amt
+        total_grand += grand
+        total_paid += paid
+        total_balance += bal
+        total_cgst += cgst
+        total_sgst += sgst
+        total_igst += igst
+
+        sup = p.supplier
+        sid = str(sup.id)
+        if sid not in supplier_map:
+            gst_clean = (sup.gst_no or '').strip()
+            supplier_map[sid] = {
+                'supplier': sup,
+                'supplier_id': sid,
+                'name': sup.name,
+                'phone_no': sup.phone_no or '',
+                'gst_no': gst_clean,
+                'is_registered': bool(gst_clean),
+                'invoice_count': 0,
+                'taxed_count': 0,
+                'taxable_amount': Decimal('0.00'),
+                'cgst_amount': Decimal('0.00'),
+                'sgst_amount': Decimal('0.00'),
+                'igst_amount': Decimal('0.00'),
+                'tax_total': Decimal('0.00'),
+                'grand_total': Decimal('0.00'),
+                'amount_paid': Decimal('0.00'),
+                'balance_to_pay': Decimal('0.00'),
+            }
+
+        entry = supplier_map[sid]
+        entry['invoice_count'] += 1
+        if tax_amt > 0:
+            entry['taxed_count'] += 1
+        entry['taxable_amount'] += sub
+        entry['cgst_amount'] += cgst
+        entry['sgst_amount'] += sgst
+        entry['igst_amount'] += igst
+        entry['tax_total'] += tax_amt
+        entry['grand_total'] += grand
+        entry['amount_paid'] += paid
+        entry['balance_to_pay'] += bal
+
+    supplier_summary = sorted(
+        supplier_map.values(),
+        key=lambda x: (x['tax_total'], x['grand_total']),
+        reverse=True
+    )
+
+    total_suppliers_count = len(supplier_summary)
+    registered_suppliers_count = sum(1 for s in supplier_summary if s['is_registered'])
+
+    # Tax Rate / Slab summary from PurchaseInvoiceItem
+    rate_map = {}
+    items_qs = PurchaseInvoiceItem.objects.filter(
+        purchase_invoice__in=purchases,
+        is_deleted=False
+    ).select_related('purchase_invoice')
+
+    for item in items_qs:
+        rate_val = (item.tax_percent or Decimal('0.00')).quantize(Decimal('0.01'))
+        line_sub = (item.rate or Decimal('0.00')) * (item.quantity or Decimal('0.00'))
+        line_tax = item.tax_amount or Decimal('0.00')
+        line_total = item.total_including_tax or (line_sub + line_tax)
+        cgst, sgst, igst = split_tax(line_tax)
+
+        if rate_val not in rate_map:
+            rate_map[rate_val] = {
+                'tax_percent': rate_val,
+                'item_count': 0,
+                'invoice_ids': set(),
+                'taxable_amount': Decimal('0.00'),
+                'cgst_amount': Decimal('0.00'),
+                'sgst_amount': Decimal('0.00'),
+                'igst_amount': Decimal('0.00'),
+                'tax_total': Decimal('0.00'),
+                'grand_total': Decimal('0.00'),
+            }
+
+        bucket = rate_map[rate_val]
+        bucket['item_count'] += 1
+        bucket['invoice_ids'].add(item.purchase_invoice_id)
+        bucket['taxable_amount'] += line_sub
+        bucket['cgst_amount'] += cgst
+        bucket['sgst_amount'] += sgst
+        bucket['igst_amount'] += igst
+        bucket['tax_total'] += line_tax
+        bucket['grand_total'] += line_total
+
+    rate_summary = []
+    rate_total_taxable = Decimal('0.00')
+    rate_total_cgst = Decimal('0.00')
+    rate_total_sgst = Decimal('0.00')
+    rate_total_igst = Decimal('0.00')
+    rate_total_tax = Decimal('0.00')
+    rate_total_grand = Decimal('0.00')
+
+    for _, bucket in sorted(rate_map.items(), key=lambda kv: kv[0]):
+        bucket['invoice_count'] = len(bucket['invoice_ids'])
+        del bucket['invoice_ids']
+        rate_summary.append(bucket)
+        rate_total_taxable += bucket['taxable_amount']
+        rate_total_cgst += bucket['cgst_amount']
+        rate_total_sgst += bucket['sgst_amount']
+        rate_total_igst += bucket['igst_amount']
+        rate_total_tax += bucket['tax_total']
+        rate_total_grand += bucket['grand_total']
+
+    company_taxes = []
+    if company:
+        company_taxes = CompanyTax.objects.filter(
+            company=company, is_enabled=True, is_deleted=False
+        ).select_related('tax').order_by('tax__name')
+
+    context = {
+        'supplier_summary': supplier_summary,
+        'purchases': purchases_list,
+        'rate_summary': rate_summary,
+        'suppliers': suppliers_qs,
+        'branches': branches,
+        'country': country,
+        'country_name': country_name,
+        'is_india': is_india,
+        'single_tax_name': single_tax_name,
+        'company_taxes': company_taxes,
+        'currency_symbol': currency_symbol,
+        'total_suppliers_count': total_suppliers_count,
+        'registered_suppliers_count': registered_suppliers_count,
+        'all_count': all_count,
+        'taxed_count': taxed_count,
+        'zero_tax_count': zero_tax_count,
+        'total_taxable': total_taxable,
+        'total_tax': total_tax,
+        'total_grand': total_grand,
+        'total_paid': total_paid,
+        'total_balance': total_balance,
+        'total_cgst': total_cgst,
+        'total_sgst': total_sgst,
+        'total_igst': total_igst,
+        'rate_total_taxable': rate_total_taxable,
+        'rate_total_cgst': rate_total_cgst,
+        'rate_total_sgst': rate_total_sgst,
+        'rate_total_igst': rate_total_igst,
+        'rate_total_tax': rate_total_tax,
+        'rate_total_grand': rate_total_grand,
+        'from_date': from_date,
+        'to_date': to_date,
+        'branch_id': branch_id,
+        'supplier_id': supplier_id,
+        'tax_filter': tax_filter,
+        'gst_filter': gst_filter,
+        'tax_mode': tax_mode,
+        'purchase_type': purchase_type,
+        'search': search,
+        'active_tab': active_tab,
+        'title': 'Supplier Tax Report',
+    }
+    return render(request, 'reports/supplier_tax_report.html', context)
+
+
 def _build_outstanding_report_data(request):
     user = request.user
     role = user.profile.role.name if hasattr(user, 'profile') and user.profile.role else None

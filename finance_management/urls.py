@@ -49,6 +49,8 @@ urlpatterns = [
     path('reports/staff-income-report/', views.staff_income_report, name='staff_income_report'),
     path('reports/tax-report/', views.tax_report, name='tax_report'),
     path('tax-report/', views.tax_report),
+    path('reports/supplier-tax-report/', views.supplier_tax_report, name='supplier_tax_report'),
+    path('supplier-tax-report/', views.supplier_tax_report),
     path('reports/outstanding-report/', views.outstanding_report, name='outstanding_report'),
     path('reports/outstanding-report/pdf/', views.outstanding_report_pdf, name='outstanding_report_pdf'),
     path('reports/stock-report/', views.stock_report, name='stock_report'),
