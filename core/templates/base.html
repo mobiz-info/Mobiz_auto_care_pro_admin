@@ -1468,7 +1468,7 @@
             </div>
             {% endif %}
 
-            {% if user_perms.reports.view %}
+            {% if user_perms.reports.view_all or user_perms.reports.daily_only %}
             <div class="nav-item dropdown-toggle">
                 <div class="nav-item-left">
                     <i class="ph ph-chart-line-up"></i>
@@ -1478,11 +1478,26 @@
             </div>
             <div class="nav-submenu">
                 <a href="{% url 'daily_summary_report' %}">Daily Summary Report</a>
+                {% if user_perms.reports.view_all %}
                 <a href="{% url 'sales_report' %}">Sales Report</a>
                 <a href="{% url 'collection_report' %}">Collection Report</a>
+                <a href="{% url 'stock_report' %}">Stock Report</a>
                 <a href="{% url 'stock_movement_report' %}">Stock Movement Report</a>
+                <a href="{% url 'receipt_list' %}">Receipts</a>
+                <a href="{% url 'outstanding_report' %}">Outstanding Report</a>
+                <a href="{% url 'job_report' %}">Job Report</a>
+                <a href="{% url 'booking_report' %}">Booking Report</a>
+                <a href="{% url 'cancellation_report' %}">Cancellation Report</a>
+                <a href="{% url 'profit_report' %}">Profit Report</a>
+                <a href="{% url 'expense_report' %}">Expense Report</a>
+                <a href="{% url 'expense_head_report' %}">Expense Head Report</a>
+                <a href="{% url 'payment_type_report' %}">Payment Type Report</a>
+                <a href="{% url 'tax_report' %}">Tax Report</a>
+                <a href="{% url 'supplier_tax_report' %}">Supplier Tax Report</a>
+                <a href="{% url 'credit_note_report' %}">Credit Note Report</a>
                 <a href="{% url 'whatsapp_conversation_report' %}">WhatsApp Conversation Report</a>
                 <a href="{% url 'whatsapp_notification_report' %}">WhatsApp Notification Report</a>
+                {% endif %}
             </div>
             {% endif %}
 

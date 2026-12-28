@@ -117,7 +117,8 @@ PERMISSION_MENU_SCHEMA = [
         'label': 'Reports',
         'icon': 'ph-chart-bar',
         'actions': [
-            {'key': 'view', 'label': 'View Reports'},
+            {'key': 'view_all', 'label': 'All Reports Access'},
+            {'key': 'daily_only', 'label': 'Daily Summary Report Only (Today Only)'},
         ],
     },
     {
@@ -218,6 +219,10 @@ def get_full_permissions():
     perms = {}
     for menu in PERMISSION_MENU_SCHEMA:
         perms[menu['key']] = {act['key']: True for act in menu['actions']}
+    if 'reports' in perms:
+        perms['reports']['view_all'] = True
+        perms['reports']['daily_only'] = False
+        perms['reports']['view'] = True
     return perms
 
 
@@ -226,7 +231,34 @@ def get_empty_permissions():
     perms = {}
     for menu in PERMISSION_MENU_SCHEMA:
         perms[menu['key']] = {act['key']: False for act in menu['actions']}
+    if 'reports' in perms:
+        perms['reports']['view'] = False
     return perms
+
+
+def normalize_reports_permissions(raw_reports):
+    """
+    Normalize the `reports` permissions dict with backward compatibility:
+    - Legacy `{'view': True}` (without explicit `view_all` / `daily_only`) -> treated as `view_all=True`.
+    - `view_all=True` always implies full reports access (`daily_only=False`).
+    - Keeps legacy `view` key synced as `bool(view_all or daily_only)`.
+    """
+    if not isinstance(raw_reports, dict):
+        return {'view_all': False, 'daily_only': False, 'view': False}
+
+    has_new_keys = ('view_all' in raw_reports) or ('daily_only' in raw_reports)
+    if has_new_keys:
+        view_all = bool(raw_reports.get('view_all', False))
+        daily_only = bool(raw_reports.get('daily_only', False)) and not view_all
+    else:
+        view_all = bool(raw_reports.get('view', False))
+        daily_only = False
+
+    return {
+        'view_all': view_all,
+        'daily_only': daily_only,
+        'view': bool(view_all or daily_only),
+    }
 
 
 def get_default_permissions_for_code(code):
@@ -282,7 +314,9 @@ def get_user_permissions(user):
             resolved = get_empty_permissions()
             raw = desig.permissions or {}
             for m_key, actions_dict in resolved.items():
-                if isinstance(raw.get(m_key), dict):
+                if m_key == 'reports':
+                    resolved['reports'] = normalize_reports_permissions(raw.get('reports'))
+                elif isinstance(raw.get(m_key), dict):
                     for a_key in actions_dict:
                         actions_dict[a_key] = bool(raw[m_key].get(a_key, False))
             return {
@@ -309,4 +343,90 @@ def user_has_permission(user, menu_key, action='view'):
     if info['is_full_access']:
         return True
     return bool(info['permissions'].get(menu_key, {}).get(action, False))
+
+
+def get_report_access_level(user):
+    """
+    Return the effective report access level for a user:
+    - 'all': full access to all reports (admins or `reports.view_all`).
+    - 'daily_only': Daily Summary Report only, locked to Today.
+    - 'none': no report access.
+    """
+    info = get_user_permissions(user)
+    if info['is_full_access']:
+        return 'all'
+    rep = info['permissions'].get('reports', {})
+    if rep.get('view_all'):
+        return 'all'
+    if rep.get('daily_only'):
+        return 'daily_only'
+    return 'none'
+
+
+def can_access_report(user, report_type='other'):
+    """Check whether `user` can access the given report type ('daily_summary' or 'other')."""
+    level = get_report_access_level(user)
+    if level == 'all':
+        return True
+    if level == 'daily_only':
+        return report_type == 'daily_summary'
+    return False
+
+
+def is_daily_report_today_locked(user):
+    """Return True when the user is restricted to Today-only on Daily Summary Report."""
+    return get_report_access_level(user) == 'daily_only'
+
+
+def get_user_data_scope(user):
+    """
+    Resolve secure data scope for report views so STAFF users NEVER fall through
+    to the superadmin/unfiltered queryset.
+
+    Returns (scope_type, company, branch):
+      - ('all', None, None)          -> SUPER_ADMIN / is_superuser
+      - ('company', company, None)   -> COMPANY_ADMIN
+      - ('branch', company, branch)  -> BRANCH_ADMIN or STAFF linked to a branch
+      - ('none', None, None)         -> unlinked / unknown user (must see empty data)
+    """
+    if not user or not getattr(user, 'is_authenticated', False):
+        return 'none', None, None
+
+    if getattr(user, 'is_superuser', False):
+        return 'all', None, None
+
+    profile = getattr(user, 'profile', None)
+    role_name = ''
+    if profile and getattr(profile, 'role', None):
+        role_name = (profile.role.name or '').upper().strip()
+
+    if role_name == 'SUPER_ADMIN':
+        return 'all', None, None
+
+    if role_name == 'COMPANY_ADMIN':
+        company = getattr(profile, 'company', None)
+        if company:
+            return 'company', company, None
+        return 'none', None, None
+
+    if role_name == 'BRANCH_ADMIN':
+        branch = getattr(user, 'managed_branch', None)
+        if branch and not getattr(branch, 'is_deleted', False):
+            return 'branch', branch.company, branch
+        return 'none', None, None
+
+    # STAFF (or any non-admin role linked to a Staff profile)
+    staff = getattr(user, 'staff_profile', None)
+    if staff and not getattr(staff, 'is_deleted', False):
+        branch = getattr(staff, 'branch', None)
+        if branch and not getattr(branch, 'is_deleted', False):
+            return 'branch', branch.company or getattr(staff, 'company', None), branch
+        return 'none', None, None
+
+    # Fallback: mobile API may attach managed_branch directly on user
+    branch = getattr(user, 'managed_branch', None)
+    if branch and not getattr(branch, 'is_deleted', False):
+        return 'branch', branch.company, branch
+
+    return 'none', None, None
 

@@ -30,6 +30,32 @@ from booking_management.models import Booking
 from client_management.models import Branch
 from service_management.models import ServiceType
 from master.models import ExpenseEntry, ExpenseHead
+from client_management.permissions import (
+    can_access_report,
+    get_report_access_level,
+    get_user_data_scope,
+    is_daily_report_today_locked,
+)
+
+
+def _deny_report_access(request, report_type='other'):
+    """Return a redirect response if the user lacks permission for the report, else None."""
+    if can_access_report(request.user, report_type=report_type):
+        return None
+    if get_report_access_level(request.user) == 'daily_only':
+        messages.warning(request, "You only have access to today's Daily Summary Report.")
+        return redirect('daily_summary_report')
+    messages.warning(request, "You do not have permission to access reports.")
+    return redirect('dashboard')
+
+
+def _effective_report_role_and_branch(user):
+    """
+    Normalize (scope_type, role_label, company, branch) so STAFF users are
+    always treated as branch-scoped instead of falling into unfiltered `else`.
+    """
+    scope_type, company, branch = get_user_data_scope(user)
+    return scope_type, company, branch
 
 
 @login_required
@@ -718,46 +744,28 @@ def api_list_invoices(request):
 
 @login_required
 def sales_report(request):
+    denied = _deny_report_access(request, 'other')
+    if denied:
+        return denied
 
     invoices = Invoice.objects.filter(is_deleted=False).order_by('-date')
 
-    # COMPANY FILTER
-
+    # COMPANY / BRANCH / STAFF SCOPE FILTER
     user = request.user
+    scope_type, scoped_company, scoped_branch = _effective_report_role_and_branch(user)
 
-    role = None
-
-    if hasattr(user, 'profile') and user.profile.role:
-        role = user.profile.role.name
-
-    if role == 'COMPANY_ADMIN':
-
-        if hasattr(user.profile, 'company') and user.profile.company:
-
-            company = user.profile.company
-
-            invoices = invoices.filter(
-                branch__company=company
-            )
-
-            branches = Branch.objects.filter(
-                company=company,
-                is_deleted=False
-            )
-
-        else:
-
-            branches = Branch.objects.filter(
-                is_deleted=False
-            )
-
-    elif role == 'BRANCH_ADMIN':
-        if hasattr(user, 'managed_branch') and user.managed_branch:
-            invoices = invoices.filter(branch=user.managed_branch)
+    if scope_type == 'company' and scoped_company:
+        company = scoped_company
+        invoices = invoices.filter(branch__company=company)
+        branches = Branch.objects.filter(company=company, is_deleted=False)
+    elif scope_type == 'branch' and scoped_branch:
+        invoices = invoices.filter(branch=scoped_branch)
         branches = None
-    else:
+    elif scope_type == 'all':
         branches = Branch.objects.filter(is_deleted=False)
-    print("branches",branches)
+    else:
+        invoices = invoices.none()
+        branches = Branch.objects.none()
     
     # Filters
     from_date = request.GET.get('from_date')
@@ -1620,6 +1628,9 @@ def api_collect_customer_outstanding(request):
 
 @login_required
 def job_report(request):
+    denied = _deny_report_access(request, 'other')
+    if denied:
+        return denied
 
     from django.db.models import Sum, Count, Q, ExpressionWrapper, F, DecimalField
     from finance_management.models import Invoice
@@ -1668,26 +1679,16 @@ def job_report(request):
     companies = None
     selected_company = None
 
-    if role == 'COMPANY_ADMIN':
-        if hasattr(user.profile, 'company') and user.profile.company:
-            selected_company = user.profile.company
-            invoices = invoices.filter(
-                branch__company=selected_company
-            )
-            branches = Branch.objects.filter(
-                company=selected_company,
-                is_deleted=False
-            )
-        else:
-            branches = Branch.objects.filter(
-                is_deleted=False
-            )
-    elif role == 'BRANCH_ADMIN':
-        if hasattr(user, 'managed_branch') and user.managed_branch:
-            invoices = invoices.filter(branch=user.managed_branch)
-            selected_company = user.managed_branch.company
+    scope_type, scoped_company, scoped_branch = _effective_report_role_and_branch(user)
+    if scope_type == 'company' and scoped_company:
+        selected_company = scoped_company
+        invoices = invoices.filter(branch__company=selected_company)
+        branches = Branch.objects.filter(company=selected_company, is_deleted=False)
+    elif scope_type == 'branch' and scoped_branch:
+        invoices = invoices.filter(branch=scoped_branch)
+        selected_company = scoped_company
         branches = None
-    else:
+    elif scope_type == 'all':
         companies = Client.objects.filter(is_deleted=False).order_by('company_name')
         if company_param:
             selected_company = Client.objects.filter(id=company_param, is_deleted=False).first()
@@ -1698,23 +1699,29 @@ def job_report(request):
                 branches = Branch.objects.filter(is_deleted=False)
         else:
             branches = Branch.objects.filter(is_deleted=False)
+    else:
+        invoices = invoices.none()
+        branches = Branch.objects.none()
 
     # BRANCH FILTER
-    if branch_id:
-        invoices = invoices.filter(
-            branch_id=branch_id
-        )
-        if not selected_company:
-            branch_obj = Branch.objects.filter(id=branch_id).select_related('company').first()
-            if branch_obj and branch_obj.company:
-                selected_company = branch_obj.company
+    if scope_type == 'branch' and scoped_branch:
+        branch_id = str(scoped_branch.id)
+    elif branch_id:
+        if scope_type == 'company' and scoped_company and not branches.filter(id=branch_id).exists():
+            branch_id = ''
+        else:
+            invoices = invoices.filter(branch_id=branch_id)
+            if not selected_company:
+                branch_obj = Branch.objects.filter(id=branch_id).select_related('company').first()
+                if branch_obj and branch_obj.company:
+                    selected_company = branch_obj.company
 
     # Fetch Enabled Categories for Category Filter
     all_types = ServiceType.objects.filter(is_deleted=False).order_by('name')
 
     target_branch_id = branch_id
-    if not target_branch_id and role == 'BRANCH_ADMIN' and hasattr(user, 'managed_branch') and user.managed_branch:
-        target_branch_id = user.managed_branch.id
+    if not target_branch_id and scope_type == 'branch' and scoped_branch:
+        target_branch_id = scoped_branch.id
 
     if target_branch_id:
         bsc_qs = BranchServiceCategory.objects.filter(branch_id=target_branch_id, is_deleted=False, is_enabled=True)
@@ -1877,22 +1884,19 @@ def job_report(request):
 
 @login_required
 def booking_report(request):
+    denied = _deny_report_access(request, 'other')
+    if denied:
+        return denied
 
     bookings = Booking.objects.select_related('customer','vehicle','branch').filter(is_deleted=False)
 
-    role = request.user.profile.role.name if request.user.profile.role else None
-
-    if role == 'BRANCH_ADMIN' and hasattr(request.user, 'managed_branch'):
-
-        bookings = bookings.filter(
-            branch=request.user.managed_branch
-        )
-
-    elif role == 'COMPANY_ADMIN' and request.user.profile.company:
-
-        bookings = bookings.filter(
-            branch__company=request.user.profile.company
-        )
+    scope_type, scoped_company, scoped_branch = _effective_report_role_and_branch(request.user)
+    if scope_type == 'branch' and scoped_branch:
+        bookings = bookings.filter(branch=scoped_branch)
+    elif scope_type == 'company' and scoped_company:
+        bookings = bookings.filter(branch__company=scoped_company)
+    elif scope_type != 'all':
+        bookings = bookings.none()
 
     search = request.GET.get('search', '')
     status = request.GET.get('status', '')
@@ -1949,6 +1953,9 @@ def booking_report(request):
 
 @login_required
 def cancellation_report(request):
+    denied = _deny_report_access(request, 'other')
+    if denied:
+        return denied
 
     cancellations = Booking.objects.select_related(
         'customer',
@@ -1959,19 +1966,13 @@ def cancellation_report(request):
         status='cancelled'
     )
 
-    role = request.user.profile.role.name if request.user.profile.role else None
-
-    if role == 'BRANCH_ADMIN' and hasattr(request.user, 'managed_branch'):
-
-        cancellations = cancellations.filter(
-            branch=request.user.managed_branch
-        )
-
-    elif role == 'COMPANY_ADMIN' and request.user.profile.company:
-
-        cancellations = cancellations.filter(
-            branch__company=request.user.profile.company
-        )
+    scope_type, scoped_company, scoped_branch = _effective_report_role_and_branch(request.user)
+    if scope_type == 'branch' and scoped_branch:
+        cancellations = cancellations.filter(branch=scoped_branch)
+    elif scope_type == 'company' and scoped_company:
+        cancellations = cancellations.filter(branch__company=scoped_company)
+    elif scope_type != 'all':
+        cancellations = cancellations.none()
 
     search = request.GET.get('search', '')
     from_date = request.GET.get('from_date', '')
@@ -2024,6 +2025,9 @@ def cancellation_report(request):
 
 @login_required
 def profit_report(request):
+    denied = _deny_report_access(request, 'other')
+    if denied:
+        return denied
 
     from_date = request.GET.get('from_date')
     to_date = request.GET.get('to_date')
@@ -2037,21 +2041,15 @@ def profit_report(request):
     net_profit = 0
     total_outstanding = 0
 
-    role = request.user.profile.role.name if request.user.profile.role else None
-
+    scope_type, scoped_company, scoped_branch = _effective_report_role_and_branch(request.user)
     branches = Branch.objects.filter(is_deleted=False)
 
-    if role == 'BRANCH_ADMIN' and hasattr(request.user, 'managed_branch'):
-
-        branches = branches.filter(
-            id=request.user.managed_branch.id
-        )
-
-    elif role == 'COMPANY_ADMIN' and request.user.profile.company:
-
-        branches = branches.filter(
-            company=request.user.profile.company
-        )
+    if scope_type == 'branch' and scoped_branch:
+        branches = branches.filter(id=scoped_branch.id)
+    elif scope_type == 'company' and scoped_company:
+        branches = branches.filter(company=scoped_company)
+    elif scope_type != 'all':
+        branches = branches.none()
 
     if from_date and to_date:
 
@@ -2073,31 +2071,18 @@ def profit_report(request):
             'expense_date__lte': to_date,
         }
 
-        if role == 'BRANCH_ADMIN' and hasattr(request.user, 'managed_branch'):
-
-            invoice_filter['invoice__branch'] = (
-                request.user.managed_branch
-            )
-            invoice_direct_filter['branch'] = (
-                request.user.managed_branch
-            )
-
-            expense_filter['branch'] = (
-                request.user.managed_branch
-            )
-
-        elif role == 'COMPANY_ADMIN' and request.user.profile.company:
-
-            invoice_filter['invoice__branch__company'] = (
-                request.user.profile.company
-            )
-            invoice_direct_filter['branch__company'] = (
-                request.user.profile.company
-            )
-
-            expense_filter['branch__company'] = (
-                request.user.profile.company
-            )
+        if scope_type == 'branch' and scoped_branch:
+            invoice_filter['invoice__branch'] = scoped_branch
+            invoice_direct_filter['branch'] = scoped_branch
+            expense_filter['branch'] = scoped_branch
+        elif scope_type == 'company' and scoped_company:
+            invoice_filter['invoice__branch__company'] = scoped_company
+            invoice_direct_filter['branch__company'] = scoped_company
+            expense_filter['branch__company'] = scoped_company
+        elif scope_type != 'all':
+            invoice_filter['pk__isnull'] = True
+            invoice_direct_filter['pk__isnull'] = True
+            expense_filter['pk__isnull'] = True
 
         if branch_id:
 
@@ -2167,6 +2152,9 @@ def profit_report(request):
 
 @login_required
 def profit_report_pdf(request):
+    denied = _deny_report_access(request, 'other')
+    if denied:
+        return denied
 
     from_date = request.GET.get('from_date')
     to_date = request.GET.get('to_date')
@@ -2179,20 +2167,15 @@ def profit_report_pdf(request):
     total_expense = 0
     net_profit = 0
 
-    role = request.user.profile.role.name if request.user.profile.role else None
-
+    scope_type, scoped_company, scoped_branch = _effective_report_role_and_branch(request.user)
     branches = Branch.objects.filter(is_deleted=False)
-    print("companny",request.user.profile.company)
 
-    if role == 'BRANCH_ADMIN' and hasattr(request.user, 'managed_branch'):
-        branches = branches.filter(
-            id=request.user.managed_branch.id
-        )
-
-    elif role == 'COMPANY_ADMIN' and request.user.profile.company:
-        branches = branches.filter(
-            company=request.user.profile.company
-        )
+    if scope_type == 'branch' and scoped_branch:
+        branches = branches.filter(id=scoped_branch.id)
+    elif scope_type == 'company' and scoped_company:
+        branches = branches.filter(company=scoped_company)
+    elif scope_type != 'all':
+        branches = branches.none()
 
     invoice_filter = {
         'invoice__is_deleted': False,
@@ -2216,17 +2199,18 @@ def profit_report_pdf(request):
         invoice_direct_filter['date__lte'] = to_date
         expense_filter['expense_date__lte'] = to_date
 
-    if role == 'BRANCH_ADMIN' and hasattr(request.user, 'managed_branch'):
-
-        invoice_filter['invoice__branch'] = request.user.managed_branch
-        invoice_direct_filter['branch'] = request.user.managed_branch
-        expense_filter['branch'] = request.user.managed_branch
-
-    elif role == 'COMPANY_ADMIN' and request.user.profile.company:
-
-        invoice_filter['invoice__branch__company'] = request.user.profile.company
-        invoice_direct_filter['branch__company'] = request.user.profile.company
-        expense_filter['branch__company'] = request.user.profile.company
+    if scope_type == 'branch' and scoped_branch:
+        invoice_filter['invoice__branch'] = scoped_branch
+        invoice_direct_filter['branch'] = scoped_branch
+        expense_filter['branch'] = scoped_branch
+    elif scope_type == 'company' and scoped_company:
+        invoice_filter['invoice__branch__company'] = scoped_company
+        invoice_direct_filter['branch__company'] = scoped_company
+        expense_filter['branch__company'] = scoped_company
+    elif scope_type != 'all':
+        invoice_filter['pk__isnull'] = True
+        invoice_direct_filter['pk__isnull'] = True
+        expense_filter['pk__isnull'] = True
 
     if branch_id and branches.filter(id=branch_id).exists():
 
@@ -2307,20 +2291,16 @@ def profit_report_pdf(request):
 
 @login_required
 def expense_report(request):
+    denied = _deny_report_access(request, 'other')
+    if denied:
+        return denied
 
-    role = getattr(
-        getattr(request.user, 'profile', None),
-        'role',
-        None
-    )
-
-    role_name = role.name if role else None
+    scope_type, scoped_company, scoped_branch = _effective_report_role_and_branch(request.user)
 
     from_date = request.GET.get('from_date')
     to_date = request.GET.get('to_date')
     branch_id = request.GET.get('branch')
     expense_head_id = request.GET.get('expense_head')
-
 
     today = timezone.now().date()
 
@@ -2330,58 +2310,36 @@ def expense_report(request):
     if not to_date:
         to_date = today
 
-
-    if role_name == 'COMPANY_ADMIN':
-
-        company = getattr(
-            request.user.profile,
-            'company',
-            None
-        )
-
-        branches = Branch.objects.filter(
-            company=company,
-            is_deleted=False
-        )
-
+    if scope_type == 'company' and scoped_company:
+        branches = Branch.objects.filter(company=scoped_company, is_deleted=False)
         expenses = ExpenseEntry.objects.filter(
-            company=company,
+            company=scoped_company,
             expense_date__gte=from_date,
             expense_date__lte=to_date,
             is_deleted=False
-        ).select_related(
-            'branch',
-            'expense',
-            'expense__expense_head'
-        )
-
+        ).select_related('branch', 'expense', 'expense__expense_head')
         if branch_id:
-
-            expenses = expenses.filter(
-                branch_id=branch_id
-            )
-
-
-    else:
-
-        branch = getattr(
-            request.user,
-            'managed_branch',
-            None
-        )
-
+            expenses = expenses.filter(branch_id=branch_id)
+    elif scope_type == 'branch' and scoped_branch:
         branches = None
-
         expenses = ExpenseEntry.objects.filter(
-            branch=branch,
+            branch=scoped_branch,
             expense_date__gte=from_date,
             expense_date__lte=to_date,
             is_deleted=False
-        ).select_related(
-            'branch',
-            'expense',
-            'expense__expense_head'
-        )
+        ).select_related('branch', 'expense', 'expense__expense_head')
+    elif scope_type == 'all':
+        branches = Branch.objects.filter(is_deleted=False)
+        expenses = ExpenseEntry.objects.filter(
+            expense_date__gte=from_date,
+            expense_date__lte=to_date,
+            is_deleted=False
+        ).select_related('branch', 'expense', 'expense__expense_head')
+        if branch_id:
+            expenses = expenses.filter(branch_id=branch_id)
+    else:
+        branches = None
+        expenses = ExpenseEntry.objects.none()
 
 
     if expense_head_id:
@@ -2420,14 +2378,11 @@ def expense_report(request):
 
 @login_required
 def expense_head_report(request):
+    denied = _deny_report_access(request, 'other')
+    if denied:
+        return denied
 
-    role = getattr(
-        getattr(request.user, 'profile', None),
-        'role',
-        None
-    )
-
-    role_name = role.name if role else None
+    scope_type, scoped_company, scoped_branch = _effective_report_role_and_branch(request.user)
 
     from_date = request.GET.get('from_date')
     to_date = request.GET.get('to_date')
@@ -2441,40 +2396,36 @@ def expense_head_report(request):
     if not to_date:
         to_date = today
 
-    if role_name == 'COMPANY_ADMIN':
-
-        company = request.user.profile.company
-
-        branches = Branch.objects.filter(
-            company=company,
-            is_deleted=False
-        )
-
+    if scope_type == 'company' and scoped_company:
+        branches = Branch.objects.filter(company=scoped_company, is_deleted=False)
         expenses = ExpenseEntry.objects.filter(
-            company=company,
+            company=scoped_company,
             expense_date__gte=from_date,
             expense_date__lte=to_date,
             is_deleted=False
         )
-
         if branch_id:
-
-            expenses = expenses.filter(
-                branch_id=branch_id
-            )
-
-    else:
-
-        branch = request.user.managed_branch
-
+            expenses = expenses.filter(branch_id=branch_id)
+    elif scope_type == 'branch' and scoped_branch:
         branches = None
-
         expenses = ExpenseEntry.objects.filter(
-            branch=branch,
+            branch=scoped_branch,
             expense_date__gte=from_date,
             expense_date__lte=to_date,
             is_deleted=False
         )
+    elif scope_type == 'all':
+        branches = Branch.objects.filter(is_deleted=False)
+        expenses = ExpenseEntry.objects.filter(
+            expense_date__gte=from_date,
+            expense_date__lte=to_date,
+            is_deleted=False
+        )
+        if branch_id:
+            expenses = expenses.filter(branch_id=branch_id)
+    else:
+        branches = None
+        expenses = ExpenseEntry.objects.none()
         
     expense_head_data = expenses.values(
         'expense__expense_head__id',
@@ -2511,23 +2462,21 @@ def expense_head_report(request):
     
 @login_required
 def expense_head_detail_report(request, pk):
+    denied = _deny_report_access(request, 'other')
+    if denied:
+        return denied
 
-    role = getattr(
-        getattr(request.user, 'profile', None),
-        'role',
-        None
-    )
-
-    role_name = role.name if role else None
-
-    if role_name == 'COMPANY_ADMIN':
-
-        company = request.user.profile.company
-
+    scope_type, scoped_company, scoped_branch = _effective_report_role_and_branch(request.user)
+    if scope_type == 'company' and scoped_company:
+        company = scoped_company
+    elif scope_type == 'branch' and scoped_branch:
+        company = scoped_company
+    elif scope_type == 'all':
+        expense_head_obj = get_object_or_404(ExpenseHead, pk=pk, is_deleted=False)
+        company = expense_head_obj.company
     else:
-
-        branch = request.user.managed_branch
-        company = branch.company
+        messages.warning(request, "You are not assigned to any branch.")
+        return redirect('dashboard')
 
     expense_head = get_object_or_404(
         ExpenseHead,
@@ -3506,8 +3455,12 @@ def generate_quotation_pdf_file(quotation, base_url, overwrite=True):
 
 @login_required
 def payment_type_report(request):
+    denied = _deny_report_access(request, 'other')
+    if denied:
+        return denied
+
     user = request.user
-    role = user.profile.role.name if hasattr(user, 'profile') and user.profile.role else None
+    scope_type, scoped_company, scoped_branch = _effective_report_role_and_branch(user)
 
     from finance_management.models import Receipt
     from django.db.models import Sum
@@ -3517,14 +3470,17 @@ def payment_type_report(request):
     ).order_by('-created_at')
 
     # Scope filtering
-    if role == 'COMPANY_ADMIN' and hasattr(user.profile, 'company') and user.profile.company:
-        receipts = receipts.filter(invoice__branch__company=user.profile.company)
-        branches = Branch.objects.filter(company=user.profile.company, is_deleted=False)
-    elif role == 'BRANCH_ADMIN' and hasattr(user, 'managed_branch') and user.managed_branch:
-        receipts = receipts.filter(invoice__branch=user.managed_branch)
+    if scope_type == 'company' and scoped_company:
+        receipts = receipts.filter(invoice__branch__company=scoped_company)
+        branches = Branch.objects.filter(company=scoped_company, is_deleted=False)
+    elif scope_type == 'branch' and scoped_branch:
+        receipts = receipts.filter(invoice__branch=scoped_branch)
         branches = None
-    else:
+    elif scope_type == 'all':
         branches = Branch.objects.filter(is_deleted=False)
+    else:
+        receipts = receipts.none()
+        branches = None
 
     # Date filters
     from_date = request.GET.get('from_date')
@@ -3580,8 +3536,12 @@ def payment_type_report(request):
 
 @login_required
 def staff_income_report(request):
+    denied = _deny_report_access(request, 'other')
+    if denied:
+        return denied
+
     user = request.user
-    role = user.profile.role.name if hasattr(user, 'profile') and user.profile.role else None
+    scope_type, scoped_company, scoped_branch = _effective_report_role_and_branch(user)
 
     from client_management.models import Branch, Staff
     from finance_management.models import Invoice
@@ -3618,18 +3578,19 @@ def staff_income_report(request):
     staff_qs = Staff.objects.filter(is_deleted=False)
     branches = None
 
-    if role == 'COMPANY_ADMIN':
-        if hasattr(user.profile, 'company') and user.profile.company:
-            company = user.profile.company
-            invoices = invoices.filter(branch__company=company)
-            staff_qs = staff_qs.filter(company=company)
-            branches = Branch.objects.filter(company=company, is_deleted=False)
-        else:
-            branches = Branch.objects.filter(is_deleted=False)
-    elif role == 'BRANCH_ADMIN':
-        if hasattr(user, 'managed_branch') and user.managed_branch:
-            invoices = invoices.filter(branch=user.managed_branch)
-            staff_qs = staff_qs.filter(branch=user.managed_branch)
+    if scope_type == 'company' and scoped_company:
+        invoices = invoices.filter(branch__company=scoped_company)
+        staff_qs = staff_qs.filter(company=scoped_company)
+        branches = Branch.objects.filter(company=scoped_company, is_deleted=False)
+    elif scope_type == 'branch' and scoped_branch:
+        invoices = invoices.filter(branch=scoped_branch)
+        staff_qs = staff_qs.filter(branch=scoped_branch)
+        branches = None
+    elif scope_type == 'all':
+        branches = Branch.objects.filter(is_deleted=False)
+    else:
+        invoices = invoices.none()
+        staff_qs = staff_qs.none()
         branches = None
 
     if branch_id:
@@ -4199,8 +4160,12 @@ def invoice_create(request):
 
 @login_required
 def collection_report(request):
+    denied = _deny_report_access(request, 'other')
+    if denied:
+        return denied
+
     user = request.user
-    role = user.profile.role.name if hasattr(user, 'profile') and user.profile.role else None
+    scope_type, scoped_company, scoped_branch = _effective_report_role_and_branch(user)
 
     from finance_management.models import Receipt
     from django.db.models import Sum
@@ -4226,11 +4191,13 @@ def collection_report(request):
     ).order_by('-created_at')
 
     branches = None
-    if role == 'COMPANY_ADMIN' and hasattr(user.profile, 'company') and user.profile.company:
-        receipts = receipts.filter(invoice__branch__company=user.profile.company)
-        branches = Branch.objects.filter(company=user.profile.company, is_deleted=False)
-    elif role == 'BRANCH_ADMIN' and hasattr(user, 'managed_branch') and user.managed_branch:
-        receipts = receipts.filter(invoice__branch=user.managed_branch)
+    if scope_type == 'company' and scoped_company:
+        receipts = receipts.filter(invoice__branch__company=scoped_company)
+        branches = Branch.objects.filter(company=scoped_company, is_deleted=False)
+    elif scope_type == 'branch' and scoped_branch:
+        receipts = receipts.filter(invoice__branch=scoped_branch)
+    elif scope_type != 'all':
+        receipts = receipts.none()
 
     branch_id = request.GET.get('branch_id') or request.GET.get('branch')
     if branch_id:
@@ -4322,8 +4289,12 @@ def collection_report(request):
 
 @login_required
 def tax_report(request):
+    denied = _deny_report_access(request, 'other')
+    if denied:
+        return denied
+
     user = request.user
-    role = user.profile.role.name if hasattr(user, 'profile') and user.profile.role else None
+    scope_type, scoped_company, scoped_branch = _effective_report_role_and_branch(user)
 
     from tax_management.models import Tax, CompanyTax
     from master.models import PurchaseInvoice, Country
@@ -4347,14 +4318,13 @@ def tax_report(request):
     search = request.GET.get('search', '').strip()
     active_tab = request.GET.get('tab', 'sales').strip()
 
-    company = None
+    company = scoped_company
     branches = None
-    if role == 'COMPANY_ADMIN' and hasattr(user.profile, 'company') and user.profile.company:
-        company = user.profile.company
-        branches = Branch.objects.filter(company=company, is_deleted=False)
-    elif role == 'BRANCH_ADMIN' and hasattr(user, 'managed_branch') and user.managed_branch:
-        company = user.managed_branch.company
-    else:
+    if scope_type == 'company' and scoped_company:
+        branches = Branch.objects.filter(company=scoped_company, is_deleted=False)
+    elif scope_type == 'branch' and scoped_branch:
+        branches = None
+    elif scope_type == 'all':
         branches = Branch.objects.filter(is_deleted=False)
 
     # Resolve Country based on company or user
@@ -4402,10 +4372,12 @@ def tax_report(request):
         'customer', 'vehicle', 'vehicle__vehicle_type_model', 'branch'
     ).order_by('-date', '-auto_id')
 
-    if role == 'COMPANY_ADMIN' and company:
-        invoices = invoices.filter(branch__company=company)
-    elif role == 'BRANCH_ADMIN' and hasattr(user, 'managed_branch') and user.managed_branch:
-        invoices = invoices.filter(branch=user.managed_branch)
+    if scope_type == 'company' and scoped_company:
+        invoices = invoices.filter(branch__company=scoped_company)
+    elif scope_type == 'branch' and scoped_branch:
+        invoices = invoices.filter(branch=scoped_branch)
+    elif scope_type != 'all':
+        invoices = invoices.none()
 
     if branch_id:
         invoices = invoices.filter(branch_id=branch_id)
@@ -4504,10 +4476,12 @@ def tax_report(request):
         'supplier', 'branch'
     ).order_by('-invoice_date')
 
-    if role == 'COMPANY_ADMIN' and company:
-        purchases = purchases.filter(company=company)
-    elif role == 'BRANCH_ADMIN' and hasattr(user, 'managed_branch') and user.managed_branch:
-        purchases = purchases.filter(branch=user.managed_branch)
+    if scope_type == 'company' and scoped_company:
+        purchases = purchases.filter(company=scoped_company)
+    elif scope_type == 'branch' and scoped_branch:
+        purchases = purchases.filter(branch=scoped_branch)
+    elif scope_type != 'all':
+        purchases = purchases.none()
 
     if branch_id:
         purchases = purchases.filter(branch_id=branch_id)
@@ -4630,8 +4604,12 @@ def tax_report(request):
 
 @login_required
 def supplier_tax_report(request):
+    denied = _deny_report_access(request, 'other')
+    if denied:
+        return denied
+
     user = request.user
-    role = user.profile.role.name if hasattr(user, 'profile') and user.profile.role else None
+    scope_type, scoped_company, scoped_branch = _effective_report_role_and_branch(user)
 
     from tax_management.models import Tax, CompanyTax
     from master.models import PurchaseInvoice, Supplier, Country
@@ -4660,21 +4638,22 @@ def supplier_tax_report(request):
     if active_tab not in ('summary', 'invoices'):
         active_tab = 'summary'
 
-    company = None
+    company = scoped_company
     branches = None
-    if role == 'COMPANY_ADMIN' and hasattr(user.profile, 'company') and user.profile.company:
-        company = user.profile.company
-        branches = Branch.objects.filter(company=company, is_deleted=False).order_by('name')
-        suppliers_qs = Supplier.objects.filter(company=company, is_deleted=False).order_by('name')
-    elif role == 'BRANCH_ADMIN' and hasattr(user, 'managed_branch') and user.managed_branch:
-        company = user.managed_branch.company
+    if scope_type == 'company' and scoped_company:
+        branches = Branch.objects.filter(company=scoped_company, is_deleted=False).order_by('name')
+        suppliers_qs = Supplier.objects.filter(company=scoped_company, is_deleted=False).order_by('name')
+    elif scope_type == 'branch' and scoped_branch:
         suppliers_qs = Supplier.objects.filter(
-            Q(branch=user.managed_branch) | Q(company=company, branch__isnull=True),
+            Q(branch=scoped_branch) | Q(company=scoped_company, branch__isnull=True),
             is_deleted=False
         ).order_by('name')
-    else:
+    elif scope_type == 'all':
         branches = Branch.objects.filter(is_deleted=False).order_by('name')
         suppliers_qs = Supplier.objects.filter(is_deleted=False).order_by('name')
+    else:
+        branches = Branch.objects.none()
+        suppliers_qs = Supplier.objects.none()
 
     # Resolve Country
     country = None
@@ -4709,10 +4688,12 @@ def supplier_tax_report(request):
         'supplier', 'branch'
     ).order_by('-invoice_date', '-date_added')
 
-    if role == 'COMPANY_ADMIN' and company:
-        purchases = purchases.filter(company=company)
-    elif role == 'BRANCH_ADMIN' and hasattr(user, 'managed_branch') and user.managed_branch:
-        purchases = purchases.filter(branch=user.managed_branch)
+    if scope_type == 'company' and scoped_company:
+        purchases = purchases.filter(company=scoped_company)
+    elif scope_type == 'branch' and scoped_branch:
+        purchases = purchases.filter(branch=scoped_branch)
+    elif scope_type != 'all':
+        purchases = purchases.none()
 
     if branch_id:
         purchases = purchases.filter(branch_id=branch_id)
@@ -4882,18 +4863,17 @@ def supplier_tax_report(request):
 
 def _build_outstanding_report_data(request):
     user = request.user
-    role = user.profile.role.name if hasattr(user, 'profile') and user.profile.role else None
+    scope_type, scoped_company, scoped_branch = _effective_report_role_and_branch(user)
 
     today = timezone.localdate() if hasattr(timezone, 'localdate') else timezone.now().date()
 
-    company = None
+    company = scoped_company
     branches = None
-    if role == 'COMPANY_ADMIN' and hasattr(user.profile, 'company') and user.profile.company:
-        company = user.profile.company
-        branches = Branch.objects.filter(company=company, is_deleted=False)
-    elif role == 'BRANCH_ADMIN' and hasattr(user, 'managed_branch') and user.managed_branch:
-        company = user.managed_branch.company
-    else:
+    if scope_type == 'company' and scoped_company:
+        branches = Branch.objects.filter(company=scoped_company, is_deleted=False)
+    elif scope_type == 'branch' and scoped_branch:
+        branches = None
+    elif scope_type == 'all':
         branches = Branch.objects.filter(is_deleted=False)
 
     # Invoices where amount_collected < total (customer has unpaid balance)
@@ -4906,10 +4886,12 @@ def _build_outstanding_report_data(request):
     ).order_by('-date', '-auto_id')
 
     # Scope by role
-    if role == 'COMPANY_ADMIN' and company:
-        invoices = invoices.filter(branch__company=company)
-    elif role == 'BRANCH_ADMIN' and hasattr(user, 'managed_branch') and user.managed_branch:
-        invoices = invoices.filter(branch=user.managed_branch)
+    if scope_type == 'company' and scoped_company:
+        invoices = invoices.filter(branch__company=scoped_company)
+    elif scope_type == 'branch' and scoped_branch:
+        invoices = invoices.filter(branch=scoped_branch)
+    elif scope_type != 'all':
+        invoices = invoices.none()
 
     # Filters
     branch_id = (request.GET.get('branch_id') or request.GET.get('branch') or '').strip()
@@ -5050,6 +5032,9 @@ def _build_outstanding_report_data(request):
 
 @login_required
 def outstanding_report(request):
+    denied = _deny_report_access(request, 'other')
+    if denied:
+        return denied
     if request.GET.get('pdf') == '1':
         return outstanding_report_pdf(request)
     context = _build_outstanding_report_data(request)
@@ -5058,6 +5043,9 @@ def outstanding_report(request):
 
 @login_required
 def outstanding_report_pdf(request):
+    denied = _deny_report_access(request, 'other')
+    if denied:
+        return denied
     import sys, os
     if sys.platform == 'darwin':
         os.environ['DYLD_FALLBACK_LIBRARY_PATH'] = '/opt/homebrew/lib:' + os.environ.get('DYLD_FALLBACK_LIBRARY_PATH', '')
@@ -5092,7 +5080,8 @@ def _normalize_dsr_date(raw_val: str, default_str: str) -> str:
 
 def _build_daily_summary_data(request, user=None):
     user = user or request.user
-    role = user.profile.role.name if hasattr(user, 'profile') and user.profile.role else None
+    scope_type, scoped_company, scoped_branch = _effective_report_role_and_branch(user)
+    is_today_locked = is_daily_report_today_locked(user)
 
     from decimal import Decimal
     from django.utils import timezone
@@ -5105,20 +5094,21 @@ def _build_daily_summary_data(request, user=None):
     today = timezone.localdate() if hasattr(timezone, 'localdate') else timezone.now().date()
     today_str = today.strftime('%Y-%m-%d')
 
-    from_date_raw = (request.GET.get('from_date') or request.GET.get('fromdate') or '').strip()
-    to_date_raw = (request.GET.get('to_date') or request.GET.get('todate') or '').strip()
-
-    from_date = _normalize_dsr_date(from_date_raw, today_str)
-    to_date = _normalize_dsr_date(to_date_raw, today_str)
+    if is_today_locked:
+        from_date = today_str
+        to_date = today_str
+    else:
+        from_date_raw = (request.GET.get('from_date') or request.GET.get('fromdate') or '').strip()
+        to_date_raw = (request.GET.get('to_date') or request.GET.get('todate') or '').strip()
+        from_date = _normalize_dsr_date(from_date_raw, today_str)
+        to_date = _normalize_dsr_date(to_date_raw, today_str)
 
     branch_id = (request.GET.get('branch_id') or request.GET.get('branch') or '').strip()
 
-    company = getattr(user.profile, 'company', None) if hasattr(user, 'profile') else None
-    managed_branch = getattr(user, 'managed_branch', None)
-    if not company and managed_branch:
-        company = managed_branch.company
+    company = scoped_company
+    managed_branch = scoped_branch
 
-    if role == 'SUPER_ADMIN' or getattr(user, 'is_superuser', False):
+    if scope_type == 'all':
         branches = Branch.objects.filter(is_deleted=False).order_by('name')
         if branch_id:
             sel_b = Branch.objects.filter(id=branch_id, is_deleted=False).first()
@@ -5126,15 +5116,16 @@ def _build_daily_summary_data(request, user=None):
                 company = sel_b.company
         if not company:
             company = Client.objects.filter(is_deleted=False).first()
-    elif role == 'COMPANY_ADMIN' and company:
+    elif scope_type == 'company' and company:
         branches = Branch.objects.filter(company=company, is_deleted=False).order_by('name')
-    elif role == 'BRANCH_ADMIN' and managed_branch:
+        if branch_id and not branches.filter(id=branch_id).exists():
+            branch_id = ''
+    elif scope_type == 'branch' and managed_branch:
         branches = Branch.objects.filter(id=managed_branch.id, is_deleted=False)
         branch_id = str(managed_branch.id)
     else:
-        branches = Branch.objects.filter(is_deleted=False).order_by('name')
-        if not company:
-            company = Client.objects.filter(is_deleted=False).first()
+        branches = Branch.objects.none()
+        branch_id = ''
 
     currency_symbol = '₹'
     if company and company.country and company.country.currency_symbol:
@@ -5151,16 +5142,21 @@ def _build_daily_summary_data(request, user=None):
         exp_qs = exp_qs.filter(branch_id=branch_id)
         rcpt_qs = rcpt_qs.filter(invoice__branch_id=branch_id)
         purch_qs = purch_qs.filter(branch_id=branch_id)
-    elif role == 'COMPANY_ADMIN' and company:
+    elif scope_type == 'company' and company:
         inv_qs = inv_qs.filter(branch__company=company)
         exp_qs = exp_qs.filter(branch__company=company)
         rcpt_qs = rcpt_qs.filter(invoice__branch__company=company)
         purch_qs = purch_qs.filter(branch__company=company)
-    elif role == 'BRANCH_ADMIN' and managed_branch:
+    elif scope_type == 'branch' and managed_branch:
         inv_qs = inv_qs.filter(branch=managed_branch)
         exp_qs = exp_qs.filter(branch=managed_branch)
         rcpt_qs = rcpt_qs.filter(invoice__branch=managed_branch)
         purch_qs = purch_qs.filter(branch=managed_branch)
+    elif scope_type != 'all':
+        inv_qs = inv_qs.none()
+        exp_qs = exp_qs.none()
+        rcpt_qs = rcpt_qs.none()
+        purch_qs = purch_qs.none()
 
     # 1. Sales Table (Services) & Stock Items Table
     inv_list = inv_qs.prefetch_related('items', 'items__stock_item').order_by('-date', '-auto_id')
@@ -5375,6 +5371,7 @@ def _build_daily_summary_data(request, user=None):
         'card_collected': card_collected,
         'digital_collected': digital_collected,
         'total_inflow': total_inflow,
+        'is_daily_today_locked': is_today_locked,
 
         'title': 'Daily Summary Report',
     }
@@ -5382,6 +5379,9 @@ def _build_daily_summary_data(request, user=None):
 
 @login_required
 def daily_summary_report(request):
+    denied = _deny_report_access(request, 'daily_summary')
+    if denied:
+        return denied
     if request.GET.get('pdf') == '1':
         return daily_summary_report_pdf(request)
     context = _build_daily_summary_data(request)
@@ -5413,6 +5413,9 @@ def _serialize_dsr_dict(obj):
 
 @login_required
 def daily_summary_report_pdf(request):
+    denied = _deny_report_access(request, 'daily_summary')
+    if denied:
+        return denied
     context = _build_daily_summary_data(request)
     pdf = _render_daily_summary_pdf_bytes(request, context)
 
@@ -5433,12 +5436,15 @@ def api_report_daily_summary(request):
     user = get_user_from_token(request)
     if not user:
         return JsonResponse({'success': False, 'message': 'Unauthorized'}, status=401)
+    if not can_access_report(user, report_type='daily_summary'):
+        return JsonResponse({'success': False, 'message': 'You do not have permission to view this report.'}, status=403)
 
     try:
         data = _build_daily_summary_data(request, user=user)
         company = data.get('company')
         return JsonResponse({
             'success': True,
+            'is_daily_today_locked': data.get('is_daily_today_locked', False),
             'title': data['title'],
             'company_name': company.company_name if company else '',
             'branch_id': data['branch_id'],
@@ -5486,6 +5492,8 @@ def api_report_daily_summary_pdf(request):
     user = get_user_from_token(request)
     if not user:
         return JsonResponse({'success': False, 'message': 'Unauthorized'}, status=401)
+    if not can_access_report(user, report_type='daily_summary'):
+        return JsonResponse({'success': False, 'message': 'You do not have permission to view this report.'}, status=403)
 
     try:
         context = _build_daily_summary_data(request, user=user)
@@ -5502,6 +5510,9 @@ def api_report_daily_summary_pdf(request):
 
 @login_required
 def stock_report(request):
+    denied = _deny_report_access(request, 'other')
+    if denied:
+        return denied
     """
     Comprehensive Stock & Inventory Report
     ────────────────────────────────────────
@@ -5516,19 +5527,10 @@ def stock_report(request):
     import csv
 
     user = request.user
-    role = None
-    if hasattr(user, 'profile') and user.profile.role:
-        role = user.profile.role.name
-
-    company = None
-    if role == 'COMPANY_ADMIN':
-        if hasattr(user, 'profile') and user.profile.company:
-            company = user.profile.company
-    elif role == 'BRANCH_ADMIN':
-        if hasattr(user, 'managed_branch') and user.managed_branch and user.managed_branch.company:
-            company = user.managed_branch.company
-        elif hasattr(user, 'profile') and user.profile.company:
-            company = user.profile.company
+    scope_type, scoped_company, scoped_branch = _effective_report_role_and_branch(user)
+    company = scoped_company
+    if scope_type == 'none':
+        return render(request, 'reports/stock_report.html', {'title': 'Stock Report', 'stocks': []})
 
     # Base Stock Queryset
     stocks = Stock.objects.filter(is_deleted=False).select_related(
@@ -5752,6 +5754,9 @@ def stock_report(request):
 
 @login_required
 def stock_movement_report(request):
+    denied = _deny_report_access(request, 'other')
+    if denied:
+        return denied
     """Stock Movement Report showing Opening, Stock In, Stock Out, Closing & Ledger."""
     import csv
     from datetime import date, datetime
@@ -5762,18 +5767,12 @@ def stock_movement_report(request):
     from .stock_movement import build_stock_movement_report_data
 
     user = request.user
-    role = user.profile.role.name if (hasattr(user, 'profile') and user.profile.role) else None
-
-    company = None
-    fixed_branch = None
-    if role == 'COMPANY_ADMIN':
-        company = getattr(user.profile, 'company', None)
-    elif role == 'BRANCH_ADMIN':
-        if hasattr(user, 'managed_branch') and user.managed_branch:
-            fixed_branch = user.managed_branch
-            company = fixed_branch.company
-        elif hasattr(user, 'profile') and user.profile.company:
-            company = user.profile.company
+    scope_type, scoped_company, scoped_branch = _effective_report_role_and_branch(user)
+    company = scoped_company
+    fixed_branch = scoped_branch if scope_type == 'branch' else None
+    if scope_type == 'none':
+        messages.warning(request, "You are not assigned to any branch.")
+        return redirect('dashboard')
 
     today = date.today()
     default_from = today.replace(day=1)
@@ -5948,6 +5947,9 @@ def _resolve_wawy_report_filters(request):
 
 @login_required
 def whatsapp_conversation_report(request):
+    denied = _deny_report_access(request, 'other')
+    if denied:
+        return denied
     """Web Report showing WhatsApp Conversational Report & Wawy balance for configured companies."""
     import csv
     from django.core.paginator import Paginator
@@ -6043,6 +6045,9 @@ def whatsapp_conversation_report(request):
 
 @login_required
 def whatsapp_notification_report(request):
+    denied = _deny_report_access(request, 'other')
+    if denied:
+        return denied
     """Web Report showing Wawy Official WhatsApp Notification Report (template sends & DLR)."""
     import csv
     from client_management.wawy_report_service import (
@@ -6322,6 +6327,9 @@ def invoice_customisation_manage(request, branch_id):
 
 @login_required
 def credit_note_report(request):
+    denied = _deny_report_access(request, 'other')
+    if denied:
+        return denied
     import csv
     from django.http import HttpResponse
     from django.shortcuts import render
@@ -6356,13 +6364,16 @@ def credit_note_report(request):
     ).order_by('-date_added')
 
     branches = None
-    if role == 'COMPANY_ADMIN' and hasattr(user.profile, 'company') and user.profile.company:
-        credit_notes = credit_notes.filter(branch__company=user.profile.company)
-        branches = Branch.objects.filter(company=user.profile.company, is_deleted=False)
-    elif role == 'BRANCH_ADMIN' and hasattr(user, 'managed_branch') and user.managed_branch:
-        credit_notes = credit_notes.filter(branch=user.managed_branch)
-    elif role == 'SUPER_ADMIN':
+    scope_type, scoped_company, scoped_branch = _effective_report_role_and_branch(user)
+    if scope_type == 'company' and scoped_company:
+        credit_notes = credit_notes.filter(branch__company=scoped_company)
+        branches = Branch.objects.filter(company=scoped_company, is_deleted=False)
+    elif scope_type == 'branch' and scoped_branch:
+        credit_notes = credit_notes.filter(branch=scoped_branch)
+    elif scope_type == 'all':
         branches = Branch.objects.filter(is_deleted=False)
+    else:
+        credit_notes = credit_notes.none()
 
     branch_id = request.GET.get('branch_id') or request.GET.get('branch')
     if branch_id:
@@ -6466,8 +6477,10 @@ def api_credit_note_report(request):
     user = get_user_from_token(request)
     if not user:
         return JsonResponse({'success': False, 'message': 'Unauthorized'}, status=401)
+    if not can_access_report(user, report_type='other'):
+        return JsonResponse({'success': False, 'message': 'You do not have permission to view this report.'}, status=403)
 
-    role = user.profile.role.name if hasattr(user, 'profile') and user.profile.role else None
+    scope_type, scoped_company, scoped_branch = _effective_report_role_and_branch(user)
 
     from finance_management.models import CreditNote
     from django.db.models import Sum, Q
@@ -6481,10 +6494,12 @@ def api_credit_note_report(request):
         'invoice', 'customer', 'branch'
     ).order_by('-date_added')
 
-    if role == 'BRANCH_ADMIN' and hasattr(user, 'managed_branch'):
-        credit_notes = credit_notes.filter(branch=user.managed_branch)
-    elif role == 'COMPANY_ADMIN' and hasattr(user.profile, 'company'):
-        credit_notes = credit_notes.filter(branch__company=user.profile.company)
+    if scope_type == 'branch' and scoped_branch:
+        credit_notes = credit_notes.filter(branch=scoped_branch)
+    elif scope_type == 'company' and scoped_company:
+        credit_notes = credit_notes.filter(branch__company=scoped_company)
+    elif scope_type != 'all':
+        credit_notes = credit_notes.none()
 
     if branch_id:
         credit_notes = credit_notes.filter(branch_id=branch_id)

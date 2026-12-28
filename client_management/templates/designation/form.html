@@ -6,41 +6,186 @@
 
 {% block content %}
 <style>
+    .desig-form-wrapper {
+        max-width: 1120px;
+        margin: 0 auto;
+    }
+
+    .desig-section-label {
+        font-size: 0.76rem;
+        font-weight: 700;
+        text-transform: uppercase;
+        letter-spacing: 0.06em;
+        color: #64748b;
+        margin: 24px 0 14px 0;
+        padding-bottom: 8px;
+        border-bottom: 1px solid #e2e8f0;
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 12px;
+        flex-wrap: wrap;
+    }
+
+    .desig-section-label-left {
+        display: inline-flex;
+        align-items: center;
+        gap: 8px;
+    }
+
+    .desig-top-grid {
+        display: grid;
+        grid-template-columns: 1fr auto;
+        gap: 20px;
+        align-items: end;
+    }
+
+    @media (max-width: 640px) {
+        .desig-top-grid {
+            grid-template-columns: 1fr;
+        }
+    }
+
+    .status-toggle-card {
+        display: inline-flex;
+        align-items: center;
+        gap: 10px;
+        height: 46px;
+        padding: 0 16px;
+        border-radius: 10px;
+        border: 1px solid #cbd5e1;
+        background: #f8fafc;
+        cursor: pointer;
+        font-weight: 600;
+        font-size: 0.9rem;
+        color: #334155;
+        user-select: none;
+        transition: all 0.2s;
+    }
+
+    .status-toggle-card:has(input:checked) {
+        background: #f0fdf4;
+        border-color: #86efac;
+        color: #166534;
+    }
+
+    .status-toggle-card input {
+        width: 17px;
+        height: 17px;
+        accent-color: #16a34a;
+        cursor: pointer;
+    }
+
+    .quick-action-btn {
+        display: inline-flex;
+        align-items: center;
+        gap: 6px;
+        padding: 6px 12px;
+        border-radius: 8px;
+        border: 1px solid #cbd5e1;
+        background: #ffffff;
+        color: #4338ca;
+        font-size: 0.8rem;
+        font-weight: 600;
+        cursor: pointer;
+        transition: all 0.2s;
+    }
+
+    .quick-action-btn:hover {
+        background: #eef2ff;
+        border-color: #a5b4fc;
+    }
+
+    .quick-action-btn.muted {
+        color: #64748b;
+    }
+
+    .quick-action-btn.muted:hover {
+        background: #f1f5f9;
+        color: #334155;
+        border-color: #94a3b8;
+    }
+
+    .perm-grid {
+        display: grid;
+        grid-template-columns: repeat(auto-fill, minmax(320px, 1fr));
+        gap: 16px;
+        margin-bottom: 8px;
+    }
+
     .perm-card {
-        background: #fff;
+        background: #f8fafc;
         border: 1px solid #e2e8f0;
         border-radius: 12px;
         padding: 16px;
-        transition: box-shadow 0.2s;
+        transition: all 0.2s;
     }
+
     .perm-card:hover {
-        box-shadow: 0 4px 12px rgba(15, 23, 42, 0.05);
+        border-color: #cbd5e1;
+        background: #ffffff;
+        box-shadow: 0 4px 14px rgba(15, 23, 42, 0.05);
     }
+
+    .perm-card.is-reports-card {
+        border-color: #c7d2fe;
+        background: #fafaff;
+    }
+
     .perm-card-header {
         display: flex;
         align-items: center;
         justify-content: space-between;
-        border-bottom: 1px solid #f1f5f9;
+        border-bottom: 1px solid #e2e8f0;
         padding-bottom: 10px;
         margin-bottom: 12px;
     }
+
     .perm-card-title {
         display: flex;
         align-items: center;
-        gap: 8px;
+        gap: 10px;
         font-weight: 700;
         color: #1e293b;
-        font-size: 0.95rem;
+        font-size: 0.92rem;
     }
-    .perm-card-title i {
-        color: #1e3a8a;
-        font-size: 1.15rem;
+
+    .perm-icon-box {
+        width: 32px;
+        height: 32px;
+        border-radius: 8px;
+        background: #e0e7ff;
+        color: #4338ca;
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        font-size: 1.05rem;
     }
+
+    .perm-all-toggle {
+        display: inline-flex;
+        align-items: center;
+        gap: 5px;
+        font-size: 0.78rem;
+        color: #475569;
+        cursor: pointer;
+        font-weight: 600;
+        user-select: none;
+    }
+
+    .perm-all-toggle input {
+        accent-color: #4f46e5;
+        width: 15px;
+        height: 15px;
+        cursor: pointer;
+    }
+
     .perm-actions-grid {
         display: flex;
         flex-wrap: wrap;
-        gap: 10px;
+        gap: 8px;
     }
+
     .perm-checkbox-pill {
         display: inline-flex;
         align-items: center;
@@ -48,106 +193,149 @@
         padding: 7px 12px;
         border: 1px solid #cbd5e1;
         border-radius: 8px;
-        font-size: 0.85rem;
+        font-size: 0.83rem;
         font-weight: 500;
         color: #334155;
         cursor: pointer;
         user-select: none;
-        background: #f8fafc;
+        background: #ffffff;
         transition: all 0.15s;
     }
+
+    .perm-checkbox-pill:hover {
+        border-color: #93c5fd;
+    }
+
     .perm-checkbox-pill:has(input:checked) {
         background: #eff6ff;
-        border-color: #2563eb;
-        color: #1e3a8a;
+        border-color: #3b82f6;
+        color: #1d4ed8;
         font-weight: 600;
     }
+
+    .perm-checkbox-pill:has(input:disabled) {
+        opacity: 0.55;
+        cursor: not-allowed;
+        background: #f1f5f9;
+        border-color: #e2e8f0;
+        color: #64748b;
+    }
+
     .perm-checkbox-pill input {
-        accent-color: #1e3a8a;
+        accent-color: #2563eb;
         width: 15px;
         height: 15px;
         cursor: pointer;
     }
+
+    .reports-hint {
+        margin-top: 10px;
+        font-size: 0.78rem;
+        color: #64748b;
+        display: flex;
+        align-items: flex-start;
+        gap: 6px;
+        line-height: 1.4;
+    }
+
+    .reports-hint i {
+        color: #4f46e5;
+        margin-top: 2px;
+        flex-shrink: 0;
+    }
 </style>
 
-<div class="list-container" style="width: 100%; max-width: 100%;">
+<div class="premium-form-container desig-form-wrapper">
+    <div class="premium-form-title">
+        <i class="ph ph-shield-check" style="color: #4f46e5; font-size: 1.5rem;"></i>
+        {{ title }}
+    </div>
+
     <form method="POST">
         {% csrf_token %}
 
-        <div style="display: flex; flex-wrap: wrap; gap: 20px; align-items: flex-end; margin-bottom: 24px; padding-bottom: 20px; border-bottom: 1px solid #e2e8f0;">
-            <div style="flex: 1; min-width: 260px;">
-                <label style="display: block; font-weight: 600; color: #1e293b; margin-bottom: 6px; font-size: 0.9rem;">
-                    Designation Name <span style="color: #ef4444;">*</span>
-                </label>
-                <input type="text" name="name" required class="form-control"
+        <div class="desig-top-grid">
+            <div class="form-group" style="margin-bottom: 0;">
+                <label>Designation Name <span style="color: #ef4444;">*</span></label>
+                <input type="text" name="name" required
                        value="{% if designation %}{{ designation.name }}{% endif %}"
-                       placeholder="e.g. Cashier, Technician, Supervisor"
-                       style="width: 100%; padding: 10px 14px; border: 1px solid #cbd5e1; border-radius: 8px; font-size: 0.95rem;">
+                       placeholder="e.g. Cashier, Supervisor, Technician">
             </div>
 
-            <div style="padding-bottom: 8px;">
-                <label style="display: inline-flex; align-items: center; gap: 8px; cursor: pointer; font-weight: 600; color: #334155;">
-                    <input type="checkbox" name="is_active" {% if not is_edit or designation.is_active %}checked{% endif %}
-                           style="width: 18px; height: 18px; accent-color: #1e3a8a;">
-                    <span>Active</span>
-                </label>
-            </div>
+            <label class="status-toggle-card">
+                <input type="checkbox" name="is_active" {% if not is_edit or designation.is_active %}checked{% endif %}>
+                <span>Active Designation</span>
+            </label>
+        </div>
 
-            <div style="display: flex; gap: 10px;">
-                <button type="button" onclick="toggleAllPermissions(true)"
-                        style="padding: 9px 14px; border-radius: 8px; border: 1px solid #cbd5e1; background: #fff; color: #1e3a8a; font-weight: 600; cursor: pointer; font-size: 0.85rem;">
+        <div class="desig-section-label">
+            <span class="desig-section-label-left">
+                <i class="ph-bold ph-lock-key" style="color: #4f46e5;"></i>
+                Menu &amp; Report Permissions
+            </span>
+            <div style="display: flex; gap: 8px; text-transform: none; letter-spacing: 0;">
+                <button type="button" onclick="toggleAllPermissions(true)" class="quick-action-btn">
                     <i class="ph-bold ph-checks"></i> Select All
                 </button>
-                <button type="button" onclick="toggleAllPermissions(false)"
-                        style="padding: 9px 14px; border-radius: 8px; border: 1px solid #cbd5e1; background: #fff; color: #64748b; font-weight: 600; cursor: pointer; font-size: 0.85rem;">
-                    Clear All
+                <button type="button" onclick="toggleAllPermissions(false)" class="quick-action-btn muted">
+                    <i class="ph ph-x"></i> Clear All
                 </button>
             </div>
         </div>
 
-        <h4 style="margin: 0 0 14px 0; color: #1e293b; font-weight: 700; font-size: 1rem;">
-            Menu & Sub-Menu Permissions
-        </h4>
-
-        <div style="display: grid; grid-template-columns: repeat(auto-fill, minmax(330px, 1fr)); gap: 16px; margin-bottom: 24px;">
+        <div class="perm-grid">
             {% for menu in schema %}
-            <div class="perm-card" data-menu="{{ menu.key }}">
+            <div class="perm-card {% if menu.key == 'reports' %}is-reports-card{% endif %}" data-menu="{{ menu.key }}">
                 <div class="perm-card-header">
                     <div class="perm-card-title">
-                        <i class="ph-bold {{ menu.icon }}"></i>
+                        <span class="perm-icon-box">
+                            <i class="ph-bold {{ menu.icon }}"></i>
+                        </span>
                         <span>{{ menu.label }}</span>
                     </div>
-                    <label style="display: inline-flex; align-items: center; gap: 5px; font-size: 0.78rem; color: #475569; cursor: pointer; font-weight: 600;">
+                    {% if menu.key != 'reports' %}
+                    <label class="perm-all-toggle">
                         <input type="checkbox" class="menu-toggle-all" data-menu="{{ menu.key }}"
                                {% if menu.all_checked %}checked{% endif %}
-                               onchange="toggleMenuPermissions('{{ menu.key }}', this.checked)"
-                               style="accent-color: #1e3a8a;">
+                               onchange="toggleMenuPermissions('{{ menu.key }}', this.checked)">
                         All
                     </label>
+                    {% endif %}
                 </div>
+
                 <div class="perm-actions-grid">
                     {% for act in menu.actions %}
                     <label class="perm-checkbox-pill">
                         <input type="checkbox"
                                name="perm_{{ menu.key }}_{{ act.key }}"
                                class="perm-cb perm-cb-{{ menu.key }}"
+                               data-menu="{{ menu.key }}"
+                               data-action="{{ act.key }}"
                                {% if act.checked %}checked{% endif %}
-                               onchange="syncMenuToggle('{{ menu.key }}')">
+                               onchange="onPermChange('{{ menu.key }}', '{{ act.key }}', this)">
                         <span>{{ act.label }}</span>
                     </label>
                     {% endfor %}
                 </div>
+
+                {% if menu.key == 'reports' %}
+                <div class="reports-hint">
+                    <i class="ph-fill ph-info"></i>
+                    <span>
+                        <strong>All Reports Access</strong> unlocks every report.
+                        <strong>Daily Summary Report Only</strong> restricts staff to today's Daily Summary Report only (past dates locked).
+                    </span>
+                </div>
+                {% endif %}
             </div>
             {% endfor %}
         </div>
 
-        <div style="display: flex; gap: 12px; justify-content: flex-end; padding-top: 16px; border-top: 1px solid #e2e8f0;">
-            <a href="{% url 'designation_list' %}"
-               style="padding: 10px 20px; border-radius: 8px; border: 1px solid #cbd5e1; color: #475569; text-decoration: none; font-weight: 600;">
-                Cancel
-            </a>
-            <button type="submit" class="btn-create" style="padding: 10px 26px; border: none; cursor: pointer;">
-                <i class="ph-bold ph-check"></i> Save Designation
+        <div class="form-actions">
+            <a href="{% url 'designation_list' %}" class="btn-secondary">Cancel</a>
+            <button type="submit" class="btn-primary">
+                <i class="ph ph-check-circle"></i>
+                {% if is_edit %}Update Designation{% else %}Save Designation{% endif %}
             </button>
         </div>
     </form>
@@ -160,7 +348,24 @@
         });
     }
 
-    function syncMenuToggle(menuKey) {
+    function syncReportsState() {
+        const viewAll = document.querySelector('input[name="perm_reports_view_all"]');
+        const dailyOnly = document.querySelector('input[name="perm_reports_daily_only"]');
+        if (!viewAll || !dailyOnly) return;
+
+        if (viewAll.checked) {
+            dailyOnly.checked = false;
+            dailyOnly.disabled = true;
+        } else {
+            dailyOnly.disabled = false;
+        }
+    }
+
+    function onPermChange(menuKey, actionKey, el) {
+        if (menuKey === 'reports') {
+            syncReportsState();
+            return;
+        }
         const boxes = Array.from(document.querySelectorAll('.perm-cb-' + menuKey));
         const allChecked = boxes.length > 0 && boxes.every(cb => cb.checked);
         const master = document.querySelector('.menu-toggle-all[data-menu="' + menuKey + '"]');
@@ -171,7 +376,9 @@
         document.querySelectorAll('.perm-cb, .menu-toggle-all').forEach(cb => {
             cb.checked = state;
         });
+        syncReportsState();
     }
+
+    document.addEventListener('DOMContentLoaded', syncReportsState);
 </script>
 {% endblock %}
-

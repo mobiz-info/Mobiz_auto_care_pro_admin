@@ -5724,7 +5724,7 @@ def stock_consumption_report(request):
 # ─────────────────────────────────────────────────────────────────────────────
 
 def _parse_permissions_from_post(post_data):
-    from client_management.permissions import PERMISSION_MENU_SCHEMA
+    from client_management.permissions import PERMISSION_MENU_SCHEMA, normalize_reports_permissions
     perms = {}
     for menu in PERMISSION_MENU_SCHEMA:
         m_key = menu['key']
@@ -5732,16 +5732,21 @@ def _parse_permissions_from_post(post_data):
         for act in menu['actions']:
             a_key = act['key']
             perms[m_key][a_key] = (post_data.get(f'perm_{m_key}_{a_key}') == 'on')
+    if 'reports' in perms:
+        perms['reports'] = normalize_reports_permissions(perms['reports'])
     return perms
 
 
 def _build_schema_with_values(perms_dict):
-    from client_management.permissions import PERMISSION_MENU_SCHEMA
+    from client_management.permissions import PERMISSION_MENU_SCHEMA, normalize_reports_permissions
     schema = []
     raw = perms_dict or {}
     for menu in PERMISSION_MENU_SCHEMA:
         m_key = menu['key']
-        m_raw = raw.get(m_key, {}) if isinstance(raw.get(m_key), dict) else {}
+        if m_key == 'reports':
+            m_raw = normalize_reports_permissions(raw.get('reports'))
+        else:
+            m_raw = raw.get(m_key, {}) if isinstance(raw.get(m_key), dict) else {}
         actions_with_state = []
         all_checked = True
         for act in menu['actions']:
@@ -5757,7 +5762,7 @@ def _build_schema_with_values(perms_dict):
             'key': m_key,
             'label': menu['label'],
             'icon': menu['icon'],
-            'all_checked': all_checked,
+            'all_checked': (bool(m_raw.get('view_all')) if m_key == 'reports' else all_checked),
             'actions': actions_with_state,
         })
     return schema

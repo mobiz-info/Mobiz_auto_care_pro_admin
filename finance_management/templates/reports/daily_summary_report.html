@@ -397,6 +397,15 @@
     <!-- Filter Card -->
     <div class="filter-card">
         <form method="GET" class="filter-form" id="dailyReportFilterForm">
+            {% if is_daily_today_locked %}
+            <div class="date-group" style="background: #f1f5f9; border-color: #cbd5e1; color: #475569;">
+                <i class="ph-bold ph-lock-simple" style="color: #6366f1;"></i>
+                <span class="date-label">Date (Today Only):</span>
+                <input type="date" value="{{ from_date }}" class="date-input" disabled style="color: #334155; cursor: not-allowed;">
+                <input type="hidden" name="from_date" value="{{ from_date }}">
+                <input type="hidden" name="to_date" value="{{ to_date }}">
+            </div>
+            {% else %}
             <div class="date-group">
                 <span class="date-label">From:</span>
                 <input type="date" name="from_date" value="{{ from_date }}" class="date-input" required>
@@ -406,6 +415,7 @@
                 <span class="date-label">To:</span>
                 <input type="date" name="to_date" value="{{ to_date }}" class="date-input" required>
             </div>
+            {% endif %}
 
             {% if branches %}
             <select name="branch_id" class="select-filter">
@@ -416,6 +426,7 @@
             </select>
             {% endif %}
 
+            {% if not is_daily_today_locked %}
             <button type="submit" class="filter-btn">
                 <i class="ph ph-funnel"></i>
                 Filter
@@ -425,6 +436,7 @@
                 <i class="ph ph-arrow-counter-clockwise"></i>
                 Today
             </a>
+            {% endif %}
 
             <a href="{% url 'daily_summary_report_pdf' %}?{% if from_date %}from_date={{ from_date }}&{% endif %}{% if to_date %}to_date={{ to_date }}&{% endif %}{% if branch_id %}branch_id={{ branch_id }}{% endif %}"
                target="_blank"
