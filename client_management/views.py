@@ -360,7 +360,6 @@ def ajax_get_districts(request):
     })
 # ─── Subscription Views ───────────────────────────────────────────────────────
 
-@login_required
 def _soft_delete_superseded_subscriptions(company, keep_id, user, zero_fee_only=False):
     """Soft-delete older transactionless subscriptions superseded by a new subscription."""
     qs = Subscription.objects.filter(
@@ -375,6 +374,7 @@ def _soft_delete_superseded_subscriptions(company, keep_id, user, zero_fee_only=
         Subscription.objects.filter(id__in=stale_ids).update(is_deleted=True, updater=user)
 
 
+@login_required
 def subscription_list(request):
     search = request.GET.get('search', '')
     queryset = Subscription.objects.filter(
