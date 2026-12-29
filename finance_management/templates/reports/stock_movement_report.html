@@ -137,13 +137,13 @@
         </div>
         {% endif %}
         <div class="metric-card">
-            <div class="metric-label">Total Stock In (+)</div>
-            <div class="metric-val" style="color: #16a34a;">+{{ summary.total_in_qty }}</div>
+            <div class="metric-label">Total Stock In</div>
+            <div class="metric-val" style="color: #16a34a;">{{ summary.total_in_qty }}</div>
             
         </div>
         <div class="metric-card">
-            <div class="metric-label">Total Stock Out (-)</div>
-            <div class="metric-val" style="color: #dc2626;">-{{ summary.total_out_qty }}</div>
+            <div class="metric-label">Total Stock Out</div>
+            <div class="metric-val" style="color: #dc2626;">{{ summary.total_out_qty }}</div>
             
         </div>
         {% if not summary.is_branch_filtered %}
@@ -297,10 +297,10 @@
                     {% if not summary.is_branch_filtered %}
                     <td class="num-col" style="font-weight:700;">{{ r.opening_qty }}</td>
                     {% endif %}
-                    <td class="num-col" style="color:#16a34a; font-weight:600;">+{{ r.purchase_in_qty }}</td>
-                    <td class="num-col" style="color:#15803d;">+{{ r.other_in_qty }}</td>
-                    <td class="num-col" style="color:#dc2626; font-weight:600;">-{{ r.sales_out_qty }}</td>
-                    <td class="num-col" style="color:#b91c1c;">-{{ r.other_out_qty }}</td>
+                    <td class="num-col" style="color:#16a34a; font-weight:600;">{{ r.purchase_in_qty }}</td>
+                    <td class="num-col" style="color:#15803d;">{{ r.other_in_qty }}</td>
+                    <td class="num-col" style="color:#dc2626; font-weight:600;">{{ r.sales_out_qty }}</td>
+                    <td class="num-col" style="color:#b91c1c;">{{ r.other_out_qty }}</td>
                     {% if not summary.is_branch_filtered %}
                     <td class="num-col" style="font-weight:800; color:#000080;">{{ r.closing_qty }}</td>
                     <td class="num-col" style="font-weight:700;">{{ r.closing_value|floatformat:2 }}</td>
@@ -368,9 +368,9 @@
                     </td>
                     <td>
                         {% if lr.direction == 'IN' %}
-                        <span class="badge-in">+ IN</span>
+                        <span class="badge-in">IN</span>
                         {% else %}
-                        <span class="badge-out">- OUT</span>
+                        <span class="badge-out">OUT</span>
                         {% endif %}
                     </td>
                     <td style="font-weight:600;">{{ lr.source }}</td>
@@ -378,7 +378,7 @@
                     <td>{{ lr.party }}</td>
                     <td>{{ lr.branch_name }}</td>
                     <td class="num-col" style="font-weight:800; color:{% if lr.direction == 'IN' %}#16a34a{% else %}#dc2626{% endif %};">
-                        {% if lr.direction == 'IN' %}+{% else %}-{% endif %}{{ lr.qty }} {{ lr.unit }}
+                        {{ lr.qty }} {{ lr.unit }}
                     </td>
                     <td class="num-col">{{ lr.rate|floatformat:2 }}</td>
                     <td class="num-col" style="font-weight:700;">{{ lr.amount|floatformat:2 }}</td>
