@@ -188,9 +188,9 @@ ACTIVE_SYSTEM_TEMPLATES = [
         'description': 'Smoke test / PUCC certificate expiry alert.'
     },
     {
-        'key': 'vehicle_insurance_reminder',
+        'key': 'insurance_reminder',
         'template_name': 'Vehicle Insurance Reminder',
-        'wawy_template_name': 'vehicle_insurance_reminder',
+        'wawy_template_name': 'insurance_reminder',
         'category': '12',
         'category_name': 'UTILITY / TRANSACTIONAL',
         'msgtype': '1',

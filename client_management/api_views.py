@@ -13222,7 +13222,7 @@ def api_send_vehicle_insurance_reminder(request):
 
         res = send_whatsapp_template(
             to_number=cleaned_phone,
-            template_name='vehicle_insurance_reminder',
+            template_name='insurance_reminder',
             values=[cust.name or 'Customer', v.vehicle_number, expiry_display, branch_name],
             setting=wa_setting,
         )
