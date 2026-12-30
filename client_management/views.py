@@ -3512,7 +3512,11 @@ def whatsapp_template_create(request):
                 from .wawy_service import WawyClient, clean_phone_for_wawy
                 setting = WhatsAppSetting.objects.filter(company=company).first()
                 wawy_user = (setting.username if setting and setting.username else 'mobiz').strip()
-                wawy_pass = (setting.password if setting and setting.password else 'Mobiz123@').strip()
+                wawy_pass = (
+                    (getattr(setting, 'panel_password', '') or setting.password)
+                    if setting and (getattr(setting, 'panel_password', '') or setting.password)
+                    else 'Mobiz123@'
+                ).strip()
                 wc = WawyClient(username=wawy_user, password=wawy_pass)
                 ok, _ = wc.login()
                 if not ok and wawy_user != 'mobiz':
@@ -3663,8 +3667,12 @@ def superadmin_whatsapp_hub(request):
             'name': item['client'].company_name,
             'phone': item['client'].phone or '',
             'wa_username': item['setting'].username if item['setting'] else '',
-            'wa_password': item['setting'].password if item['setting'] else '',
-            'sender_id': item['sender_id'],
+            'wa_password': item['setting'].panel_password if item['setting'] and item['setting'].panel_password else '',
+            'sender_id': (
+                item['setting'].sender_id
+                if item['setting'] and item['setting'].sender_id and '-' not in str(item['setting'].sender_id)
+                else (item['setting'].whatsapp_number if item['setting'] and item['setting'].whatsapp_number else item['clean_phone'])
+            ),
         }
         for item in client_data
     ]
@@ -3788,40 +3796,51 @@ def superadmin_whatsapp_deploy_single(request):
 
         senders = client.get_senders()
 
-        # Determine sender_id
+        # Determine Wawy internal sender_id (e.g. '1-139') AND phone number (e.g. '919496007007')
         chosen_sender_id = None
-        if sender_id:
+        chosen_sender_number = None
+        setting = WhatsAppSetting.objects.filter(company=company).first()
+        candidates = [
+            sender_id,
+            setting.sender_id if setting else '',
+            setting.whatsapp_number if setting else '',
+            clean_phone_for_wawy(company.phone) if company.phone else '',
+        ]
+        for cand in candidates:
+            cand_str = (str(cand) if cand else '').strip()
+            if not cand_str:
+                continue
+            cand_clean = clean_phone_for_wawy(cand_str) if '-' not in cand_str else ''
             for s in senders:
-                if s['sender_id'] == sender_id or s['number'] == sender_id or s['number'].endswith(sender_id[-9:]):
+                if (
+                    s['sender_id'] == cand_str
+                    or s['number'] == cand_str
+                    or (cand_clean and (s['number'] == cand_clean or s['number'].endswith(cand_clean[-9:])))
+                ):
                     chosen_sender_id = s['sender_id']
+                    chosen_sender_number = s['number']
                     break
+            if chosen_sender_id:
+                break
 
-        if not chosen_sender_id:
-            # Try matching by company phone
-            setting = WhatsAppSetting.objects.filter(company=company).first()
-            if setting and setting.sender_id:
-                chosen_sender_id = setting.sender_id
-            elif senders:
-                c_phone = clean_phone_for_wawy(company.phone) if company.phone else ''
-                for s in senders:
-                    if c_phone and (s['number'] == c_phone or s['number'].endswith(c_phone[-9:])):
-                        chosen_sender_id = s['sender_id']
-                        break
-                if not chosen_sender_id:
-                    chosen_sender_id = senders[0]['sender_id']
+        if not chosen_sender_id and senders:
+            chosen_sender_id = senders[0]['sender_id']
+            chosen_sender_number = senders[0]['number']
 
-        # Save settings if requested
+        # Save settings if requested (never overwrite sender_id with internal '1-XX' ID)
         if save_setting:
             setting, _ = WhatsAppSetting.objects.get_or_create(
                 company=company,
                 defaults={'auto_id': get_auto_id(WhatsAppSetting)}
             )
             setting.username = wawy_username
-            setting.password = wawy_password
-            if chosen_sender_id:
-                setting.sender_id = chosen_sender_id
-            if not setting.whatsapp_number and company.phone:
-                setting.whatsapp_number = clean_phone_for_wawy(company.phone)
+            setting.panel_password = wawy_password
+            if not setting.password:
+                setting.password = wawy_password
+            if chosen_sender_number and (not setting.sender_id or '-' in str(setting.sender_id)):
+                setting.sender_id = chosen_sender_number
+            if not setting.whatsapp_number:
+                setting.whatsapp_number = chosen_sender_number or (clean_phone_for_wawy(company.phone) if company.phone else '')
             if not setting.url:
                 setting.url = 'http://wawy.org/pushwhatsapp.php'
             setting.save()

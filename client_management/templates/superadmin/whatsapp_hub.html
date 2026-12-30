@@ -512,7 +512,7 @@
                             </td>
                             <td style="text-align: right;">
                                 <button class="btn-deploy"
-                                    onclick="openClientConfigModal('{{ item.client.id }}', '{{ item.client.company_name|escapejs }}', '{{ item.setting.username|default:''|escapejs }}', '{{ item.setting.password|default:''|escapejs }}', '{{ item.sender_id|default:''|escapejs }}', '{{ item.clean_phone|default:''|escapejs }}')">
+                                    onclick="openClientConfigModal('{{ item.client.id }}', '{{ item.client.company_name|escapejs }}', '{{ item.setting.username|default:''|escapejs }}', '{{ item.setting.panel_password|default:''|escapejs }}', '{% if item.setting and item.setting.sender_id and "-" not in item.setting.sender_id %}{{ item.setting.sender_id|escapejs }}{% elif item.setting and item.setting.whatsapp_number %}{{ item.setting.whatsapp_number|escapejs }}{% else %}{{ item.clean_phone|default:''|escapejs }}{% endif %}', '{{ item.clean_phone|default:''|escapejs }}')">
                                     <i class="ph-bold ph-lightning"></i> Deploy / Setup
                                 </button>
                             </td>
@@ -678,7 +678,7 @@
                     Wawy Portal Password <span style="color:#ef4444;">*</span>
                 </label>
                 <div style="position:relative;">
-                    <input type="password" id="sdWawyPass" placeholder="Enter Wawy password"
+                    <input type="password" id="sdWawyPass" placeholder="Enter Wawy portal password"
                         class="search-input" style="width:100%; padding-left:14px; padding-right:40px;">
                     <button type="button" onclick="toggleSdPassVisibility()"
                         style="position:absolute; right:10px; top:50%; transform:translateY(-50%); background:none; border:none; color:#64748b; cursor:pointer;">
@@ -804,7 +804,7 @@
                     Wawy Portal Password <span style="color:#ef4444;">*</span>
                 </label>
                 <div style="position:relative;">
-                    <input type="password" id="cfgWawyPass" placeholder="Enter Wawy password" class="search-input"
+                    <input type="password" id="cfgWawyPass" placeholder="Enter Wawy portal password" class="search-input"
                         style="width:100%; padding-left:14px; padding-right:40px;">
                     <button type="button" onclick="togglePassVisibility()"
                         style="position:absolute; right:10px; top:50%; transform:translateY(-50%); background:none; border:none; color:#64748b; cursor:pointer;">
@@ -931,7 +931,7 @@
         document.getElementById('sdCompanyInfoText').innerText = opt.text;
         document.getElementById('sdCompanyInfo').style.display = 'block';
         if (username) document.getElementById('sdWawyUser').value = username;
-        if (password) document.getElementById('sdWawyPass').value = password;
+        document.getElementById('sdWawyPass').value = password;
         if (senderId) document.getElementById('sdSenderId').value = senderId;
     }
 

@@ -342,7 +342,13 @@ class WawyClient:
             if not ok:
                 return False, err
 
-        tmpl_name = template_dict.get('wawy_template_name') or template_dict.get('template_name', '').lower().replace(' ', '')
+        tmpl_name = (template_dict.get('wawy_template_name') or template_dict.get('template_name', '').lower().replace(' ', '')).strip().lower()
+        if not re.fullmatch(r'[a-z0-9_]{1,20}', tmpl_name):
+            return False, (
+                f"Invalid Wawy template name '{tmpl_name}' ({len(tmpl_name)} chars). "
+                "Wawy allows only lowercase letters, numbers, and underscores, max 20 characters."
+            )
+
         content = template_dict.get('content', '')
         category = template_dict.get('category', '12')
         msgtype = template_dict.get('msgtype', '1')
@@ -387,6 +393,8 @@ class WawyClient:
                 r = self.session.post(url, data=post_data, timeout=20)
 
             resp_text = r.text
+            if "inactiveuser.php" in (r.url or "") or "location.href='index.php'" in resp_text or 'location.href="index.php"' in resp_text:
+                return False, "Wawy session expired or invalid panel login (redirected to login page)."
             if "Already Exist" in resp_text:
                 return True, "Already exists in Wawy"
             elif "alertyes" in resp_text or "alertsuccess" in resp_text or "successfully" in resp_text.lower():
@@ -402,7 +410,7 @@ class WawyClient:
                 msg = html.unescape(re.sub(r'<[^>]+>', '', alert_match.group(1))).strip() if alert_match else "Error from Wawy"
                 return False, msg
             else:
-                return True, "Request submitted to Wawy"
+                return False, f"Unexpected response from Wawy (HTTP {r.status_code}). Submission not confirmed."
         except Exception as e:
             return False, f"Error submitting to Wawy: {str(e)}"
 
@@ -424,7 +432,10 @@ def deploy_active_templates_for_company(company, sender_id=None, override_wawy_c
     # 2. Existing setting for this company
     # 3. Master default mobiz/Mobiz123@ as fallback
     wawy_user = (wawy_username or (setting.username if setting and setting.username else '')).strip()
-    wawy_pass = (wawy_password or (setting.password if setting and setting.password else '')).strip()
+    stored_pass = ''
+    if setting:
+        stored_pass = (getattr(setting, 'panel_password', '') or setting.password or '').strip()
+    wawy_pass = (wawy_password or stored_pass).strip()
 
     if not wawy_user or not wawy_pass:
         # Fall back to master mobiz account if no client-specific account provided
@@ -453,42 +464,48 @@ def deploy_active_templates_for_company(company, sender_id=None, override_wawy_c
     senders = client.get_senders()
     existing_wawy_templates = client.get_existing_templates()
 
-    # Determine sender_id (ensuring it matches a valid Wawy sender_id e.g. '1-155')
+    # Determine Wawy internal sender_id (e.g. '1-139') AND phone number (e.g. '919496007007')
     chosen_sender_id = None
-    if sender_id and senders:
-        s_clean = clean_phone_for_wawy(sender_id)
+    chosen_sender_number = None
+    candidates = [
+        sender_id,
+        setting.sender_id if setting else '',
+        setting.whatsapp_number if setting else '',
+        clean_phone_for_wawy(company.phone) if company.phone else '',
+    ]
+    for cand in candidates:
+        cand_str = (str(cand) if cand else '').strip()
+        if not cand_str:
+            continue
+        cand_clean = clean_phone_for_wawy(cand_str) if '-' not in cand_str else ''
         for s in senders:
-            if s['sender_id'] == sender_id or s['number'] == sender_id or s['number'] == s_clean or s['number'].endswith(s_clean[-9:]):
+            if (
+                s['sender_id'] == cand_str
+                or s['number'] == cand_str
+                or (cand_clean and (s['number'] == cand_clean or s['number'].endswith(cand_clean[-9:])))
+            ):
                 chosen_sender_id = s['sender_id']
+                chosen_sender_number = s['number']
                 break
-
-    if not chosen_sender_id and setting and setting.sender_id and senders:
-        s_clean = clean_phone_for_wawy(setting.sender_id)
-        for s in senders:
-            if s['sender_id'] == setting.sender_id or s['number'] == setting.sender_id or s['number'] == s_clean or s['number'].endswith(s_clean[-9:]):
-                chosen_sender_id = s['sender_id']
-                break
-
-    if not chosen_sender_id and company.phone and senders:
-        c_clean_phone = clean_phone_for_wawy(company.phone)
-        for s in senders:
-            if s['number'] == c_clean_phone or s['number'].endswith(c_clean_phone[-9:]):
-                chosen_sender_id = s['sender_id']
-                break
+        if chosen_sender_id:
+            break
 
     if not chosen_sender_id and senders:
         chosen_sender_id = senders[0]['sender_id']
+        chosen_sender_number = senders[0]['number']
 
-    # Save settings for this company if requested
+    # Save settings for this company if requested (never overwrite sender_id with internal '1-XX' ID)
     if save_setting:
         if not setting:
             setting = WhatsAppSetting(company=company, auto_id=get_auto_id(WhatsAppSetting))
         setting.username = wawy_user
-        setting.password = wawy_pass
-        if chosen_sender_id:
-            setting.sender_id = chosen_sender_id
-        if not setting.whatsapp_number and company.phone:
-            setting.whatsapp_number = clean_phone_for_wawy(company.phone)
+        setting.panel_password = wawy_pass
+        if not setting.password:
+            setting.password = wawy_pass
+        if chosen_sender_number and (not setting.sender_id or '-' in str(setting.sender_id)):
+            setting.sender_id = chosen_sender_number
+        if not setting.whatsapp_number:
+            setting.whatsapp_number = chosen_sender_number or (clean_phone_for_wawy(company.phone) if company.phone else '')
         if not setting.url:
             setting.url = 'http://wawy.org/pushwhatsapp.php'
         setting.save()
