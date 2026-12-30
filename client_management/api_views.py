@@ -3049,6 +3049,7 @@ def api_add_customer(request):
                     wheel_type = 'normal_wheel'
 
                 fuel_type = v.get('fuel_type')
+                insurance_expiry_date = _parse_optional_insurance_date(v.get('insurance_expiry_date'))
 
                 cv = CustomerVehicle.objects.create(
                     customer=customer,
@@ -3067,6 +3068,7 @@ def api_add_customer(request):
                     variant_trim=v.get('variant_trim', '').strip() or None,
                     segment=v.get('segment', '').strip() or None,
                     transmission_type=v.get('transmission_type', '').strip() or None,
+                    insurance_expiry_date=insurance_expiry_date,
                     creator=user,
                     auto_id=get_auto_id(CustomerVehicle),
                 )
@@ -3084,6 +3086,7 @@ def api_add_customer(request):
                     'emission_standard_id': str(cv.emission_standard.id) if cv.emission_standard else (str(vm.emission_standard.id) if vm and vm.emission_standard else None),
                     'emission_standard_name': cv.emission_standard.name if cv.emission_standard else (vm.emission_standard.name if vm and vm.emission_standard else ''),
                     'wheel_type': cv.wheel_type or 'normal_wheel',
+                    'insurance_expiry_date': cv.insurance_expiry_date.strftime('%Y-%m-%d') if cv.insurance_expiry_date else '',
                 })
 
         # Check WhatsApp settings configuration
@@ -3538,6 +3541,7 @@ def api_get_customer(request):
                 'emission_standard_id': str(eff_es.id) if eff_es else None,
                 'emission_standard_name': std_name,
                 'emission_standard': std_name,
+                'insurance_expiry_date': v.insurance_expiry_date.strftime('%Y-%m-%d') if v.insurance_expiry_date else '',
             })
 
         return JsonResponse({
@@ -3713,6 +3717,8 @@ def api_edit_customer(request):
                         cv.current_odometer_km = int(v.get('current_odometer_km') or 0)
                     except (ValueError, TypeError):
                         pass
+                if 'insurance_expiry_date' in v:
+                    cv.insurance_expiry_date = _parse_optional_insurance_date(v.get('insurance_expiry_date'))
 
                 cv.save()
 
@@ -3783,6 +3789,7 @@ def api_edit_customer(request):
                     segment=segment or (vm.name if vm else ''),
                     transmission_type=transmission_type,
                     current_odometer_km=current_odometer_km,
+                    insurance_expiry_date=_parse_optional_insurance_date(v.get('insurance_expiry_date')),
                     creator=user,
                     auto_id=get_auto_id(CustomerVehicle),
                 )
@@ -12960,6 +12967,286 @@ def api_create_credit_note(request):
             'new_outstanding': str(new_outstanding),
         })
 
+    except Exception as e:
+        return JsonResponse({'success': False, 'message': str(e)}, status=500)
+
+
+# ─────────────────────────────────────────────────────────────────────────────
+# Vehicle Insurance Expiry Tracking & WhatsApp Reminders
+# ─────────────────────────────────────────────────────────────────────────────
+
+def _parse_optional_insurance_date(raw_val):
+    """Parse YYYY-MM-DD / DD-MM-YYYY / DD/MM/YYYY into date or None."""
+    if raw_val is None:
+        return None
+    s = str(raw_val).strip()
+    if not s:
+        return None
+    from datetime import datetime as _dt
+    for fmt in ('%Y-%m-%d', '%d-%m-%Y', '%d/%m/%Y'):
+        try:
+            return _dt.strptime(s, fmt).date()
+        except ValueError:
+            continue
+    return None
+
+
+def _get_company_active_whatsapp_setting(company):
+    if not company:
+        return None
+    from .models import WhatsAppSetting
+    return (
+        WhatsAppSetting.objects.filter(company=company, is_deleted=False)
+        .exclude(username__isnull=True)
+        .exclude(username='')
+        .exclude(password__isnull=True)
+        .exclude(password='')
+        .first()
+    )
+
+
+def _build_vehicle_insurance_message(customer_name, vehicle_no, expiry_date_str, branch_name):
+    return (
+        f"Dear {customer_name}, your vehicle {vehicle_no} insurance is due for renewal.\n"
+        f"Expiry date: {expiry_date_str}\n"
+        f"Kindly contact us for renewal.\n"
+        f"{branch_name} support team"
+    )
+
+
+@csrf_exempt
+def api_vehicle_insurances(request):
+    """GET: List customer vehicles with insurance_expiry_date, expiry status, and WhatsApp link."""
+    if request.method != 'GET':
+        return JsonResponse({'success': False, 'message': 'Only GET allowed'}, status=405)
+
+    user = get_user_from_token(request)
+    if not user:
+        return JsonResponse({'success': False, 'message': 'Unauthorized'}, status=401)
+
+    try:
+        import urllib.parse
+        from .models import CustomerVehicle
+        from client_management.permissions import get_user_data_scope
+        from booking_management.api_views import clean_whatsapp_number
+
+        scope_type, scoped_company, scoped_branch = get_user_data_scope(user)
+        today = timezone.localdate() if hasattr(timezone, 'localdate') else timezone.now().date()
+
+        qs = CustomerVehicle.objects.filter(
+            is_deleted=False,
+            customer__is_deleted=False,
+            insurance_expiry_date__isnull=False,
+        ).select_related(
+            'customer',
+            'customer__branch',
+            'customer__company',
+            'make',
+            'brand_model',
+            'vehicle_type_model',
+        )
+
+        if scope_type == 'company' and scoped_company:
+            qs = qs.filter(customer__company=scoped_company)
+        elif scope_type == 'branch' and scoped_branch:
+            qs = qs.filter(customer__branch=scoped_branch)
+        elif scope_type != 'all':
+            qs = qs.none()
+
+        branch_id = (request.GET.get('branch_id') or '').strip()
+        if branch_id and scope_type in ('company', 'all'):
+            qs = qs.filter(customer__branch_id=branch_id)
+
+        search = (request.GET.get('search') or '').strip()
+        if search:
+            qs = qs.filter(
+                Q(vehicle_number__icontains=search) |
+                Q(customer__name__icontains=search) |
+                Q(customer__phone__icontains=search) |
+                Q(customer__whatsapp_number__icontains=search)
+            )
+
+        filter_mode = (request.GET.get('filter') or 'all').strip().lower()
+        expiring_window_days = 30
+
+        qs = qs.order_by('insurance_expiry_date', 'vehicle_number')
+
+        counts = {
+            'all': 0,
+            'expired': 0,
+            'expiring_soon': 0,
+            'upcoming': 0,
+        }
+        items = []
+
+        for v in qs:
+            exp = v.insurance_expiry_date
+            days_remaining = (exp - today).days
+            if days_remaining < 0:
+                status_key = 'expired'
+            elif days_remaining <= expiring_window_days:
+                status_key = 'expiring_soon'
+            else:
+                status_key = 'upcoming'
+
+            counts['all'] += 1
+            counts[status_key] += 1
+
+            if filter_mode in ('expired', 'expiring_soon', 'upcoming') and status_key != filter_mode:
+                continue
+
+            cust = v.customer
+            raw_phone = (cust.whatsapp_number or cust.phone or '').strip()
+            country = getattr(cust.company, 'country', None) if cust.company else None
+            dial_code = getattr(country, 'phone_dial_code', None) or ''
+            cleaned_phone = clean_whatsapp_number(raw_phone, dial_code=dial_code) if raw_phone else ''
+            branch_name = (
+                cust.branch.name.strip()
+                if cust.branch and cust.branch.name
+                else (cust.company.company_name.strip() if cust.company and cust.company.company_name else 'Mobiz Auto Care Pro')
+            )
+            expiry_display = exp.strftime('%d-%m-%Y')
+            msg = _build_vehicle_insurance_message(
+                cust.name or 'Customer',
+                v.vehicle_number,
+                expiry_display,
+                branch_name,
+            )
+            whatsapp_url = (
+                f"https://api.whatsapp.com/send?phone={cleaned_phone}&text={urllib.parse.quote(msg)}"
+                if cleaned_phone else ''
+            )
+
+            items.append({
+                'id': str(v.id),
+                'vehicle_id': str(v.id),
+                'vehicle_number': v.vehicle_number,
+                'make_name': v.make.name if v.make else '',
+                'brand_model_name': v.brand_model.name if v.brand_model else '',
+                'vehicle_model_name': v.vehicle_type_model.name if v.vehicle_type_model else '',
+                'customer_id': str(cust.id),
+                'customer_name': cust.name or '',
+                'phone': cust.phone or '',
+                'whatsapp_number': cust.whatsapp_number or cust.phone or '',
+                'branch_name': cust.branch.name if cust.branch else '',
+                'insurance_expiry_date': exp.strftime('%Y-%m-%d'),
+                'insurance_expiry_display': expiry_display,
+                'days_remaining': days_remaining,
+                'status': status_key,
+                'whatsapp_url': whatsapp_url,
+                'message': msg,
+            })
+
+        wa_setting = _get_company_active_whatsapp_setting(scoped_company)
+        return JsonResponse({
+            'success': True,
+            'has_whatsapp_setting': bool(wa_setting),
+            'expiring_window_days': expiring_window_days,
+            'counts': counts,
+            'vehicles': items,
+        })
+    except Exception as e:
+        return JsonResponse({'success': False, 'message': str(e)}, status=500)
+
+
+@csrf_exempt
+def api_send_vehicle_insurance_reminder(request):
+    """
+    POST: Send vehicle insurance expiry reminder via Wawy API if WhatsAppSetting is configured;
+    otherwise return prefilled WhatsApp chat URL fallback.
+    """
+    if request.method != 'POST':
+        return JsonResponse({'success': False, 'message': 'Only POST allowed'}, status=405)
+
+    user = get_user_from_token(request)
+    if not user:
+        return JsonResponse({'success': False, 'message': 'Unauthorized'}, status=401)
+
+    try:
+        import urllib.parse
+        from .models import CustomerVehicle
+        from client_management.permissions import get_user_data_scope
+        from booking_management.api_views import clean_whatsapp_number, send_whatsapp_template
+
+        data = json.loads(request.body or '{}')
+        vehicle_id = str(data.get('vehicle_id') or '').strip()
+        if not vehicle_id:
+            return JsonResponse({'success': False, 'message': 'vehicle_id is required'}, status=400)
+
+        scope_type, scoped_company, scoped_branch = get_user_data_scope(user)
+        qs = CustomerVehicle.objects.filter(
+            id=vehicle_id,
+            is_deleted=False,
+            customer__is_deleted=False,
+        ).select_related('customer', 'customer__branch', 'customer__company', 'customer__company__country')
+
+        if scope_type == 'company' and scoped_company:
+            qs = qs.filter(customer__company=scoped_company)
+        elif scope_type == 'branch' and scoped_branch:
+            qs = qs.filter(customer__branch=scoped_branch)
+        elif scope_type != 'all':
+            qs = qs.none()
+
+        v = qs.first()
+        if not v:
+            return JsonResponse({'success': False, 'message': 'Vehicle not found'}, status=404)
+        if not v.insurance_expiry_date:
+            return JsonResponse({'success': False, 'message': 'Insurance expiry date is not set for this vehicle'}, status=400)
+
+        cust = v.customer
+        raw_phone = (cust.whatsapp_number or cust.phone or '').strip()
+        dial_code = getattr(getattr(cust.company, 'country', None), 'phone_dial_code', None) or ''
+        cleaned_phone = clean_whatsapp_number(raw_phone, dial_code=dial_code) if raw_phone else ''
+        if not cleaned_phone:
+            return JsonResponse({'success': False, 'message': 'Customer phone / WhatsApp number is missing'}, status=400)
+
+        branch_name = (
+            cust.branch.name.strip()
+            if cust.branch and cust.branch.name
+            else (cust.company.company_name.strip() if cust.company and cust.company.company_name else 'Mobiz Auto Care Pro')
+        )
+        expiry_display = v.insurance_expiry_date.strftime('%d-%m-%Y')
+        message = _build_vehicle_insurance_message(
+            cust.name or 'Customer',
+            v.vehicle_number,
+            expiry_display,
+            branch_name,
+        )
+        fallback_url = f"https://api.whatsapp.com/send?phone={cleaned_phone}&text={urllib.parse.quote(message)}"
+
+        wa_setting = _get_company_active_whatsapp_setting(cust.company or scoped_company)
+        if not wa_setting:
+            return JsonResponse({
+                'success': False,
+                'use_fallback': True,
+                'whatsapp_url': fallback_url,
+                'message': 'WhatsApp API not configured. Opening prefilled WhatsApp chat.',
+            })
+
+        res = send_whatsapp_template(
+            to_number=cleaned_phone,
+            template_name='insurancereminder',
+            values=[cust.name or 'Customer', f'{v.vehicle_number} Insurance', expiry_display, branch_name],
+            setting=wa_setting,
+        )
+        res_str = str(res or '')
+        ok = not (
+            res_str.startswith(('ABORTED:', 'URLError:', 'Exception:'))
+            or 'Template or Sender Not Found' in res_str
+        )
+        if not ok:
+            return JsonResponse({
+                'success': False,
+                'use_fallback': True,
+                'whatsapp_url': fallback_url,
+                'message': f'WhatsApp API failed ({res_str}). Open prefilled WhatsApp chat instead?',
+            })
+
+        return JsonResponse({
+            'success': True,
+            'sent_via': 'api',
+            'message': f'Insurance reminder sent to {cust.name} via WhatsApp API!',
+        })
     except Exception as e:
         return JsonResponse({'success': False, 'message': str(e)}, status=500)
 

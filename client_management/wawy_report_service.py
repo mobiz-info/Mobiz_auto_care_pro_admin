@@ -5,6 +5,7 @@ from __future__ import annotations
 import html as html_lib
 import http.cookiejar
 import re
+import time
 import urllib.error
 import urllib.parse
 import urllib.request
@@ -74,50 +75,150 @@ def _get_wawy_base_url(setting) -> str:
     return 'http://wawy.org'
 
 
-def _create_wawy_opener(setting, timeout: int = 8):
-    """Authenticate against the Wawy portal and return (opener, base_url, dashboard_html)."""
+def _build_wawy_opener_with_cookie(base_url: str, cookie_name: str | None = None, cookie_value: str | None = None):
+    cj = http.cookiejar.CookieJar()
+    if cookie_name and cookie_value:
+        parsed = urllib.parse.urlparse(base_url)
+        domain = parsed.hostname or 'wawy.org'
+        ck = http.cookiejar.Cookie(
+            version=0,
+            name=cookie_name,
+            value=cookie_value,
+            port=None,
+            port_specified=False,
+            domain=domain,
+            domain_specified=True,
+            domain_initial_dot=False,
+            path='/',
+            path_specified=True,
+            secure=(parsed.scheme == 'https'),
+            expires=None,
+            discard=True,
+            comment=None,
+            comment_url=None,
+            rest={},
+        )
+        cj.set_cookie(ck)
+    opener = urllib.request.build_opener(urllib.request.HTTPCookieProcessor(cj))
+    opener.addheaders = [('User-Agent', 'Mozilla/5.0')]
+    return opener, cj
+
+
+def _is_logged_in_dashboard(dash_html: str) -> bool:
+    """Return True if HTML looks like an authenticated Wawy dashboard (not the login page)."""
+    low = (dash_html or '').lower()
+    return ('my-acc' in low) or ('whatsapp_offl' in low) or ('logout' in low)
+
+
+def _create_wawy_opener(setting, timeout: int = 8, session_ttl: int = 1800, error_backoff_ttl: int = 180):
+    """
+    Authenticate against the Wawy portal and return (opener, base_url, dashboard_html).
+
+    Protections against IP bans:
+    - Never blindly tries `api_password` when `panel_password` is missing.
+    - Reuses cached `PHPSESSID` session cookie for up to 30 min (avoids repeated logins).
+    - Caches login/network failures briefly (3 min) to prevent hammering Wawy.
+    """
     base_url = _get_wawy_base_url(setting)
-    candidate_passwords = []
+    username = (setting.username or '').strip()
     panel_pw = (getattr(setting, 'panel_password', None) or '').strip()
-    api_pw = (getattr(setting, 'password', None) or '').strip()
-    if panel_pw:
-        candidate_passwords.append(panel_pw)
-    if api_pw and api_pw not in candidate_passwords:
-        candidate_passwords.append(api_pw)
 
-    if not candidate_passwords:
-        raise WawyClientError('Wawy login password is not configured.')
+    if not username:
+        print('[WAWY] LOGIN SKIPPED: username is empty', flush=True)
+        raise WawyClientError('Wawy username is not configured.')
 
-    try:
-        for pwd in candidate_passwords:
-            cj = http.cookiejar.CookieJar()
-            opener = urllib.request.build_opener(urllib.request.HTTPCookieProcessor(cj))
-            opener.addheaders = [('User-Agent', 'Mozilla/5.0')]
-            login_data = urllib.parse.urlencode({
-                'txtUser': (setting.username or '').strip(),
-                'txtPassword': pwd,
-                'check': 'ok',
-                'forgot': '',
-                'login': '',
-            }).encode('utf-8')
-            login_html = opener.open(f'{base_url}/', data=login_data, timeout=timeout).read().decode(
-                'utf-8', errors='ignore'
+    if not panel_pw:
+        print(f'[WAWY] LOGIN SKIPPED user={username!r}: panel_password missing (not trying api_password)', flush=True)
+        raise WawyClientError(
+            'Please set "Wawy Web Panel Password" in Settings → WhatsApp Settings.'
+        )
+
+    session_cache_key = f'wawy_session_{setting.id}_{username}'
+    fail_cache_key = f'wawy_login_fail_{setting.id}_{username}'
+
+    # 1. Try reusing cached PHPSESSID session cookie first
+    cached_session = cache.get(session_cache_key)
+    if isinstance(cached_session, dict) and cached_session.get('name') and cached_session.get('value'):
+        try:
+            opener, _ = _build_wawy_opener_with_cookie(
+                base_url,
+                cookie_name=cached_session['name'],
+                cookie_value=cached_session['value'],
             )
-            if 'login is successfull' in login_html.lower():
-                dash_html = opener.open(f'{base_url}/', timeout=timeout).read().decode(
-                    'utf-8', errors='ignore'
+            t0 = time.monotonic()
+            dash_resp = opener.open(f'{base_url}/', timeout=timeout)
+            dash_html = dash_resp.read().decode('utf-8', errors='ignore')
+            elapsed_ms = int((time.monotonic() - t0) * 1000)
+            if _is_logged_in_dashboard(dash_html):
+                print(
+                    f'[WAWY] SESSION REUSED user={username!r} len={len(dash_html)} time={elapsed_ms}ms',
+                    flush=True,
                 )
                 return opener, base_url, dash_html
+            print(f'[WAWY] SESSION EXPIRED user={username!r}; clearing cached cookie', flush=True)
+            cache.delete(session_cache_key)
+        except (urllib.error.URLError, TimeoutError, OSError) as exc:
+            msg = f'Unable to reach Wawy server: {exc}'
+            print(f'[WAWY] NETWORK ERROR (session reuse) {base_url}/ user={username!r}: {type(exc).__name__}: {exc}', flush=True)
+            cache.set(fail_cache_key, msg, error_backoff_ttl)
+            raise WawyClientError(msg) from exc
 
-        if not panel_pw:
-            raise WawyClientError(
-                'Please set "Wawy Web Panel Password" in Settings → WhatsApp Settings.'
-            )
-        raise WawyClientError('Wawy login failed. Please verify Wawy username & panel password.')
+    # 2. Avoid repeated failed logins / timeouts within the backoff window
+    recent_fail = cache.get(fail_cache_key)
+    if recent_fail:
+        print(f'[WAWY] LOGIN BACKOFF ACTIVE user={username!r}: {recent_fail}', flush=True)
+        raise WawyClientError(recent_fail)
+
+    # 3. Perform a single fresh login with panel_password
+    try:
+        opener, cj = _build_wawy_opener_with_cookie(base_url)
+        login_data = urllib.parse.urlencode({
+            'txtUser': username,
+            'txtPassword': panel_pw,
+            'check': 'ok',
+            'forgot': '',
+            'login': '',
+        }).encode('utf-8')
+        t0 = time.monotonic()
+        print(f'[WAWY] LOGIN POST {base_url}/ user={username!r} using=panel_password', flush=True)
+        resp = opener.open(f'{base_url}/', data=login_data, timeout=timeout)
+        status_code = getattr(resp, 'status', None)
+        login_html = resp.read().decode('utf-8', errors='ignore')
+        elapsed_ms = int((time.monotonic() - t0) * 1000)
+        ok = 'login is successfull' in login_html.lower()
+        print(
+            f'[WAWY] LOGIN RESP status={status_code} ok={ok} len={len(login_html)} time={elapsed_ms}ms',
+            flush=True,
+        )
+        if not ok:
+            msg = 'Wawy login failed. Please verify Wawy username & panel password.'
+            print(f'[WAWY] LOGIN FAILED user={username!r} (backoff {error_backoff_ttl}s)', flush=True)
+            cache.set(fail_cache_key, msg, error_backoff_ttl)
+            raise WawyClientError(msg)
+
+        # Save session cookie for reuse across balance & report requests
+        for ck in cj:
+            if ck.name.upper() == 'PHPSESSID' and ck.value:
+                cache.set(session_cache_key, {'name': ck.name, 'value': ck.value}, session_ttl)
+                break
+
+        cache.delete(fail_cache_key)
+
+        t1 = time.monotonic()
+        dash_resp = opener.open(f'{base_url}/', timeout=timeout)
+        dash_html = dash_resp.read().decode('utf-8', errors='ignore')
+        print(
+            f'[WAWY] DASH GET {base_url}/ status={getattr(dash_resp, "status", None)} len={len(dash_html)} time={int((time.monotonic() - t1) * 1000)}ms',
+            flush=True,
+        )
+        return opener, base_url, dash_html
     except WawyClientError:
         raise
     except (urllib.error.URLError, TimeoutError, OSError) as exc:
-        raise WawyClientError(f'Unable to reach Wawy server: {exc}') from exc
+        msg = f'Unable to reach Wawy server: {exc}'
+        print(f'[WAWY] NETWORK ERROR {base_url}/ user={username!r}: {type(exc).__name__}: {exc}', flush=True)
+        cache.set(fail_cache_key, msg, error_backoff_ttl)
+        raise WawyClientError(msg) from exc
 
 
 def _parse_balance_from_dashboard(dash_html: str) -> dict[str, Any]:
@@ -149,7 +250,7 @@ def _parse_balance_from_dashboard(dash_html: str) -> dict[str, Any]:
     return balances
 
 
-def fetch_wawy_balance(setting, force_refresh: bool = False, cache_ttl: int = 300) -> dict[str, Any]:
+def fetch_wawy_balance(setting, force_refresh: bool = False, cache_ttl: int = 900) -> dict[str, Any]:
     """Fetch Wawy account WhatsApp credit balance (`whatsapp_offl`) with short caching."""
     if not setting:
         raise WawyClientError('WhatsApp settings are not configured.')
@@ -158,9 +259,11 @@ def fetch_wawy_balance(setting, force_refresh: bool = False, cache_ttl: int = 30
     if not force_refresh:
         cached = cache.get(cache_key)
         if cached:
+            print(f'[WAWY] BALANCE CACHE HIT user={setting.username!r} bal={cached.get("whatsapp_balance")!r}', flush=True)
             result = dict(cached)
             result['cached'] = True
             return result
+    print(f'[WAWY] BALANCE FETCH START user={setting.username!r} force_refresh={force_refresh}', flush=True)
 
     opener, base_url, dash_html = _create_wawy_opener(setting)
     balances = _parse_balance_from_dashboard(dash_html)
@@ -207,6 +310,7 @@ def fetch_wawy_balance(setting, force_refresh: bool = False, cache_ttl: int = 30
         'fetched_at': timezone.localtime(timezone.now()).strftime('%d %b %Y, %I:%M %p'),
         'cached': False,
     }
+    print(f'[WAWY] BALANCE SUCCESS user={setting.username!r} bal={raw_balance!r}', flush=True)
     cache.set(cache_key, payload, cache_ttl)
     return payload
 
@@ -294,12 +398,16 @@ def fetch_wawy_conversation_report(
     }).encode('utf-8')
 
     try:
+        t0 = time.monotonic()
+        print(f'[WAWY] CONV POST {base_url}/processes/linkcheck/wa_conv_dlr_l.php {from_str} -> {to_str}', flush=True)
         conv_html = opener.open(
             f'{base_url}/processes/linkcheck/wa_conv_dlr_l.php',
             data=post_data,
             timeout=25,
         ).read().decode('utf-8', errors='ignore')
+        print(f'[WAWY] CONV RESP len={len(conv_html)} time={int((time.monotonic() - t0) * 1000)}ms', flush=True)
     except (urllib.error.URLError, TimeoutError, OSError) as exc:
+        print(f'[WAWY] CONV ERROR: {type(exc).__name__}: {exc}', flush=True)
         raise WawyClientError(f'Failed to load Wawy conversation report: {exc}') from exc
 
     rows = _parse_wawy_conv_rows(conv_html)
@@ -512,12 +620,17 @@ def fetch_wawy_notification_report(
             payload['page'] = str(w_page)
         encoded = urllib.parse.urlencode(payload).encode('utf-8')
         try:
-            return opener.open(
+            t0 = time.monotonic()
+            print(f'[WAWY] NOTIFY POST {base_url}/processes/linkcheck/wa_notify_dlr_l.php page={w_page} {from_str} -> {to_str}', flush=True)
+            notify_html = opener.open(
                 f'{base_url}/processes/linkcheck/wa_notify_dlr_l.php',
                 data=encoded,
                 timeout=25,
             ).read().decode('utf-8', errors='ignore')
+            print(f'[WAWY] NOTIFY RESP page={w_page} len={len(notify_html)} time={int((time.monotonic() - t0) * 1000)}ms', flush=True)
+            return notify_html
         except (urllib.error.URLError, TimeoutError, OSError) as exc:
+            print(f'[WAWY] NOTIFY ERROR page={w_page}: {type(exc).__name__}: {exc}', flush=True)
             raise WawyClientError(f'Failed to load Wawy notification report: {exc}') from exc
 
     all_rows: list[dict[str, Any]] = []

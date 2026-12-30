@@ -387,6 +387,9 @@ class CustomerVehicle(BaseModel):
     next_smoke_test_date = models.DateField(
         null=True, blank=True, help_text="Recommended next smoke test renewal date"
     )
+    insurance_expiry_date = models.DateField(
+        null=True, blank=True, help_text="Optional vehicle insurance expiry date"
+    )
 
     def __str__(self):
         return f"{self.vehicle_number} - {self.vehicle_type_model.name}"
