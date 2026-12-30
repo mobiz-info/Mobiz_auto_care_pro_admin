@@ -13097,9 +13097,7 @@ def api_vehicle_insurances(request):
 
             cust = v.customer
             raw_phone = (cust.whatsapp_number or cust.phone or '').strip()
-            country = getattr(cust.company, 'country', None) if cust.company else None
-            dial_code = getattr(country, 'phone_dial_code', None) or ''
-            cleaned_phone = clean_whatsapp_number(raw_phone, dial_code=dial_code) if raw_phone else ''
+            cleaned_phone = clean_whatsapp_number(raw_phone) if raw_phone else ''
             branch_name = (
                 cust.branch.name.strip()
                 if cust.branch and cust.branch.name
@@ -13195,8 +13193,7 @@ def api_send_vehicle_insurance_reminder(request):
 
         cust = v.customer
         raw_phone = (cust.whatsapp_number or cust.phone or '').strip()
-        dial_code = getattr(getattr(cust.company, 'country', None), 'phone_dial_code', None) or ''
-        cleaned_phone = clean_whatsapp_number(raw_phone, dial_code=dial_code) if raw_phone else ''
+        cleaned_phone = clean_whatsapp_number(raw_phone) if raw_phone else ''
         if not cleaned_phone:
             return JsonResponse({'success': False, 'message': 'Customer phone / WhatsApp number is missing'}, status=400)
 
