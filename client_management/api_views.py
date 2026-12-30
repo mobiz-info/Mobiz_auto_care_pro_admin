@@ -13222,8 +13222,8 @@ def api_send_vehicle_insurance_reminder(request):
 
         res = send_whatsapp_template(
             to_number=cleaned_phone,
-            template_name='insurancereminder',
-            values=[cust.name or 'Customer', f'{v.vehicle_number} Insurance', expiry_display, branch_name],
+            template_name='vehicle_insurance_reminder',
+            values=[cust.name or 'Customer', v.vehicle_number, expiry_display, branch_name],
             setting=wa_setting,
         )
         res_str = str(res or '')

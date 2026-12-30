@@ -4,7 +4,7 @@ import html
 import requests
 from django.utils import timezone
 
-# 12 Active templates used in Mobiz Car Wash codebase
+# 13 Active templates used in Mobiz Car Wash codebase
 ACTIVE_SYSTEM_TEMPLATES = [
     {
         'key': 'welcome1',
@@ -186,6 +186,23 @@ ACTIVE_SYSTEM_TEMPLATES = [
             'param17': '30-11-2026',
         },
         'description': 'Smoke test / PUCC certificate expiry alert.'
+    },
+    {
+        'key': 'vehicle_insurance_reminder',
+        'template_name': 'Vehicle Insurance Reminder',
+        'wawy_template_name': 'vehicle_insurance_reminder',
+        'category': '12',
+        'category_name': 'UTILITY / TRANSACTIONAL',
+        'msgtype': '1',
+        'content': 'Dear {{1}}, your vehicle {{2}} insurance is due for renewal.\nExpiry date: {{3}}\nKindly contact us for renewal.\n{{4}} support team',
+        'footer': '',
+        'samples': {
+            'param15': 'Anshid p',
+            'param16': 'KL34L92000',
+            'param17': '14-12-2027',
+            'param18': 'Mobiz Auto Care Pro',
+        },
+        'description': 'Reminder sent to customers when their vehicle insurance is due for renewal.'
     },
     {
         'key': 'festivalgreeting',
@@ -392,9 +409,9 @@ class WawyClient:
 
 def deploy_active_templates_for_company(company, sender_id=None, override_wawy_client=None, wawy_username=None, wawy_password=None, save_setting=True):
     """
-    Deploys the 12 active system templates for a given company:
+    Deploys the active system templates for a given company:
     1. Submits templates to Wawy under the company's specific Wawy account.
-    2. Inserts or updates all 12 templates into Django WhatsAppTemplate table for that company.
+    2. Inserts or updates all active templates into Django WhatsAppTemplate table for that company.
     """
     from client_management.models import WhatsAppSetting, WhatsAppTemplate
     from core.functions import get_auto_id

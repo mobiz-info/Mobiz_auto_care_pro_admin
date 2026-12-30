@@ -414,7 +414,7 @@
             <i class="ph ph-buildings"></i> Client Deployments
         </button>
         <button class="hub-tab-btn" onclick="switchHubTab('templatesTab', this)">
-            <i class="ph ph-file-text"></i> 12 Active System Templates
+            <i class="ph ph-file-text"></i> {{ active_templates|length }} Active System Templates
         </button>
     </div>
 
@@ -836,7 +836,7 @@
                 </button>
                 <button type="button" onclick="executeClientDeploy()" class="btn-deploy"
                     style="background:#000080; padding:10px 20px;">
-                    <i class="ph-bold ph-lightning"></i> Deploy 12 Active Templates
+                    <i class="ph-bold ph-lightning"></i> Deploy {{ active_templates|length }} Active Templates
                 </button>
             </div>
         </div>
@@ -848,7 +848,7 @@
             </div>
             <div id="loadingStatusText" style="margin-top:12px; font-weight:600; color:#1e293b;">Connecting to Wawy &
                 Deploying...</div>
-            <div style="font-size:0.85rem; color:#64748b; margin-top:4px;">Submitting 12 active templates to Meta
+            <div style="font-size:0.85rem; color:#64748b; margin-top:4px;">Submitting {{ active_templates|length }} active templates to Meta
                 WhatsApp Business API</div>
         </div>
 
