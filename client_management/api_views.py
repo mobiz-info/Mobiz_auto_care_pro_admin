@@ -3285,37 +3285,45 @@ def api_whatsapp_templates(request):
         return JsonResponse({'success': False, 'message': 'Unauthorized'}, status=401)
 
     try:
-        from .models import WhatsAppTemplate, WhatsAppSetting
+        from .models import WhatsAppTemplate
+        from .wawy_service import ACTIVE_SYSTEM_TEMPLATES
         company = user.profile.company
 
-        templates = WhatsAppTemplate.objects.filter(
-            company=company, is_deleted=False
-        ).order_by('template_name')
+        wa_setting = _get_company_active_whatsapp_setting(company)
+        wa_number = (wa_setting.whatsapp_number or wa_setting.sender_id or '') if wa_setting else ''
 
-        # Get booking WhatsApp number
-        wa_number = ''
-        try:
-            setting = WhatsAppSetting.objects.get(company=company)
-            wa_number = setting.whatsapp_number or setting.sender_id or ''
-        except WhatsAppSetting.DoesNotExist:
-            pass
-
-        templates_data = [
-            {
-                'id': str(t.id),
-                'name': t.template_name,
-                'content': t.content,
-                'wawy_template_name': t.wawy_template_name or '',
-            }
-            for t in templates
-        ]
-
+        if wa_setting:
+            templates = WhatsAppTemplate.objects.filter(
+                company=company, is_deleted=False
+            ).order_by('template_name')
+            templates_data = [
+                {
+                    'id': str(t.id),
+                    'name': t.template_name,
+                    'content': t.content,
+                    'wawy_template_name': t.wawy_template_name or '',
+                }
+                for t in templates
+            ]
+        else:
+            festival = next(
+                (t for t in ACTIVE_SYSTEM_TEMPLATES if t['key'] == 'festivalgreeting'),
+                None,
+            )
+            templates_data = [
+                {
+                    'id': 'festivalgreeting',
+                    'name': festival['template_name'] if festival else 'Festival & Special Offers',
+                    'content': festival['content'] if festival else 'Hello Dear {{1}}, Wishing you and your family a very Happy {{2}}! Warm wishes from {{3}} Team.',
+                    'wawy_template_name': 'festivalgreeting',
+                }
+            ]
 
         return JsonResponse({
             'success': True,
             'templates': templates_data,
             'booking_wa_number': wa_number,
-            'has_whatsapp_setting': bool(_get_company_active_whatsapp_setting(company)),
+            'has_whatsapp_setting': bool(wa_setting),
         })
     except Exception as e:
         return JsonResponse({'success': False, 'message': str(e)}, status=500)
