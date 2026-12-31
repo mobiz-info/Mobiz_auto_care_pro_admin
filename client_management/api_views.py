@@ -3315,6 +3315,7 @@ def api_whatsapp_templates(request):
             'success': True,
             'templates': templates_data,
             'booking_wa_number': wa_number,
+            'has_whatsapp_setting': bool(_get_company_active_whatsapp_setting(company)),
         })
     except Exception as e:
         return JsonResponse({'success': False, 'message': str(e)}, status=500)
@@ -3323,17 +3324,9 @@ def api_whatsapp_templates(request):
 @csrf_exempt
 def api_whatsapp_broadcast(request):
     """
-    Automatically send WhatsApp messages to customers using the wawy.org API.
-    POST body:
-      {
-        "recipient_type": "all_customers" | "specific_customers" | "inactive_customers",
-        "customer_ids": ["id1", "id2"],   // only for specific_customers
-        "inactive_days": 60,              // only for inactive_customers
-        "message": "Dear {{1}}, ...",     // raw template with {{1}}-{{5}} placeholders
-        "var_2": "Car Wash"               // value for {{2}}
-      }
-    Returns:
-      { "success": true, "sent": 12, "failed": 0, "errors": [] }
+    Queue WhatsApp broadcast / wish messages in DB (WishCampaign + WishRecipient)
+    so large lists (1000+ customers) NEVER time out HTTP/Gunicorn workers.
+    Background command `process_wish_campaigns` delivers them safely in batches.
     """
     if request.method != 'POST':
         return JsonResponse({'success': False, 'message': 'Only POST allowed'}, status=405)
@@ -3343,43 +3336,57 @@ def api_whatsapp_broadcast(request):
         return JsonResponse({'success': False, 'message': 'Unauthorized'}, status=401)
 
     try:
-        import json
         from django.db.models import Max, Q
         from django.utils.timezone import now
         from datetime import timedelta
-        from .models import WhatsAppSetting, WhatsAppMessage
-        from booking_management.api_views import send_whatsapp_simple
+        from .models import WishCampaign, WishRecipient
+        from client_management.permissions import get_user_data_scope
+        from booking_management.api_views import clean_whatsapp_number
+        from core.functions import get_auto_id as _get_auto_id
 
-        data = json.loads(request.body)
-        recipient_type = data.get('recipient_type', 'all_customers')
-        message_template = data.get('message', '').strip()
-        var_2 = data.get('var_2', '').strip()
+        data = json.loads(request.body or '{}')
+        recipient_type = (data.get('recipient_type') or 'all_customers').strip()
+        if recipient_type not in ('all_customers', 'inactive_customers', 'specific_customers'):
+            recipient_type = 'all_customers'
+        message_template = (data.get('message') or '').strip()
+        var_2 = (data.get('var_2') or '').strip()
+        raw_template_name = (data.get('template_name') or data.get('template_id') or '').strip()
+        title = (data.get('title') or '').strip()
+        try:
+            daily_limit = max(0, int(data.get('daily_limit') or 0))
+        except (ValueError, TypeError):
+            daily_limit = 0
 
         if not message_template:
             return JsonResponse({'success': False, 'message': 'Message cannot be empty'}, status=400)
 
-        company = user.profile.company
+        scope_type, scoped_company, scoped_branch = get_user_data_scope(user)
+        company = scoped_company or (user.profile.company if hasattr(user, 'profile') and user.profile else None)
+        if not company:
+            return JsonResponse({'success': False, 'message': 'Company not found'}, status=400)
 
-        # Get WhatsApp settings for this company
-        wa_setting = None
-        booking_wa_number = ''
-        try:
-            wa_setting = WhatsAppSetting.objects.get(company=company)
-            booking_wa_number = wa_setting.whatsapp_number or wa_setting.sender_id or ''
-        except WhatsAppSetting.DoesNotExist:
-            pass
+        wa_setting = _get_company_active_whatsapp_setting(company)
+        if not wa_setting:
+            return JsonResponse({
+                'success': False,
+                'message': 'WhatsApp API not configured for this company.',
+            }, status=400)
 
-        # Build customer queryset
+        booking_wa_number = wa_setting.whatsapp_number or wa_setting.sender_id or ''
+
+        # Build customer queryset with proper branch scoping
         base_qs = Customer.objects.filter(
             company=company, is_deleted=False
         ).prefetch_related('vehicles').select_related('branch')
+
+        if scope_type == 'branch' and scoped_branch:
+            base_qs = base_qs.filter(branch=scoped_branch)
 
         if recipient_type == 'specific_customers':
             customer_ids = data.get('customer_ids', [])
             if not customer_ids:
                 return JsonResponse({'success': False, 'message': 'No customer IDs provided'}, status=400)
             customers = base_qs.filter(id__in=customer_ids)
-
         elif recipient_type == 'inactive_customers':
             inactive_days = int(data.get('inactive_days', 60))
             cutoff = now().date() - timedelta(days=inactive_days)
@@ -3388,103 +3395,244 @@ def api_whatsapp_broadcast(request):
             ).filter(
                 Q(last_inv__lt=cutoff) | Q(last_inv__isnull=True)
             )
-
         else:  # all_customers
             customers = base_qs
 
-        # Helper to fill template variables per customer
-        def fill_message(customer):
-            name = customer.name or ''
-            vehicle_no = ''
+        # Build deduplicated recipient queue rows
+        seen_phones = set()
+        recipients = []
+        skipped_duplicates = 0
+        skipped_invalid = 0
+        company_name = (company.company_name or '').strip()
+        is_festival = raw_template_name.lower() == 'festivalgreeting'
+
+        for customer in customers.iterator(chunk_size=500):
+            raw_phone = (customer.whatsapp_number or customer.phone or '').strip()
+            phone = clean_whatsapp_number(raw_phone) if raw_phone else ''
+            if not phone or len(phone) < 8:
+                skipped_invalid += 1
+                continue
+            if phone in seen_phones:
+                skipped_duplicates += 1
+                continue
+            seen_phones.add(phone)
+
+            name = (customer.name or 'Customer').strip()
+            branch_name = (
+                customer.branch.name.strip()
+                if customer.branch and customer.branch.name
+                else (scoped_branch.name.strip() if scoped_branch and scoped_branch.name else company_name)
+            ) or 'Team'
+
             first_v = customer.vehicles.filter(is_deleted=False).first()
-            if first_v:
-                vehicle_no = first_v.vehicle_number or ''
-            company_name = company.company_name if company else ''
-            branch_name = customer.branch.name if customer.branch else company_name
-            v2_val = var_2 if var_2 else (branch_name or company_name)
-            return (
+            vehicle_no = (first_v.vehicle_number or '') if first_v else ''
+            v2_val = var_2 if var_2 else branch_name
+            v3_val = branch_name if is_festival else vehicle_no
+
+            final_msg = (
                 message_template
                 .replace('{{1}}', name)
                 .replace('{{2}}', v2_val)
-                .replace('{{3}}', vehicle_no)
+                .replace('{{3}}', v3_val)
                 .replace('{{4}}', booking_wa_number)
                 .replace('{{5}}', branch_name)
             )
 
-        # Helper to normalise phone number
-        def clean_phone(phone):
-            phone = (phone or '').replace(' ', '').replace('+', '').replace('-', '')
-            if len(phone) == 10:
-                phone = '91' + phone
-            return phone
+            recipients.append((customer, name, branch_name, phone, final_msg))
 
-        template_name = (data.get('template_name') or data.get('template_id') or '').strip()
+        if not recipients:
+            return JsonResponse({
+                'success': False,
+                'message': 'No valid unique phone numbers found to queue.',
+            }, status=400)
 
-        sent = 0
-        failed = 0
-        errors = []
+        campaign_title = title or (
+            f"{var_2} Wishes" if is_festival and var_2 else (raw_template_name or 'WhatsApp Broadcast')
+        )
+        campaign = WishCampaign.objects.create(
+            company=company,
+            branch=scoped_branch if scope_type == 'branch' else None,
+            auto_id=_get_auto_id(WishCampaign),
+            creator=user,
+            title=campaign_title[:200],
+            template_name=raw_template_name[:120],
+            wawy_template_name=raw_template_name[:100],
+            message_template=message_template,
+            var_2=var_2[:200],
+            recipient_type=recipient_type,
+            status='queued',
+            total_count=len(recipients),
+            skipped_count=skipped_duplicates + skipped_invalid,
+            daily_limit=daily_limit,
+        )
 
-        import time
-
-        for customer in customers:
-            # Use whatsapp_number first, fall back to phone
-            raw_phone = customer.whatsapp_number or customer.phone or ''
-            phone = clean_phone(raw_phone)
-            if not phone:
-                failed += 1
-                errors.append(f"{customer.name}: no phone number")
-                continue
-
-            final_msg = fill_message(customer)
-
-            try:
-                if wa_setting and wa_setting.is_official_api and template_name:
-                    from booking_management.api_views import send_whatsapp_template
-                    name = customer.name or 'Customer'
-                    company_name = company.company_name if company else ''
-                    branch_name = customer.branch.name if customer.branch else company_name
-
-                    if template_name.lower() == 'festivalgreeting':
-                        # Official Wawy festival greeting: value1=name, value2=festival, value3=branch
-                        fest_val = var_2 if var_2 else 'Festival'
-                        tmpl_vals = [name, fest_val, branch_name or company_name]
-                        result = send_whatsapp_template(phone, 'festivalgreeting', tmpl_vals, setting=wa_setting)
-                    else:
-                        result = send_whatsapp_simple(phone, final_msg, setting=wa_setting)
-                else:
-                    result = send_whatsapp_simple(phone, final_msg, setting=wa_setting)
-
-                # Log to WhatsAppMessage
-                try:
-                    from core.functions import get_auto_id as _get_auto_id
-                    WhatsAppMessage.objects.create(
-                        company=company,
-                        auto_id=_get_auto_id(WhatsAppMessage),
-                        recipient_name=customer.name,
-                        recipient_number=phone,
-                        message=final_msg,
-                        status='sent',
-                    )
-                except Exception:
-                    pass
-
-                sent += 1
-
-            except Exception as e:
-                failed += 1
-                errors.append(f"{customer.name} ({phone}): {str(e)}")
-
-            # ⏱ Delay between messages to avoid rate limiting on wawy.org
-            time.sleep(1)
+        WishRecipient.objects.bulk_create(
+            [
+                WishRecipient(
+                    campaign=campaign,
+                    customer=cust,
+                    customer_name=name[:200],
+                    branch_name=b_name[:200],
+                    phone=phone[:30],
+                    message=final_msg,
+                    status='pending',
+                )
+                for (cust, name, b_name, phone, final_msg) in recipients
+            ],
+            batch_size=500,
+        )
 
         return JsonResponse({
             'success': True,
-            'sent': sent,
-            'failed': failed,
-            'total': sent + failed,
-            'errors': errors[:10],
+            'queued': True,
+            'campaign_id': str(campaign.id),
+            'title': campaign.title,
+            'status': campaign.status,
+            'total': len(recipients),
+            'pending': len(recipients),
+            'sent': 0,
+            'failed': 0,
+            'skipped_duplicates': skipped_duplicates,
+            'skipped_invalid': skipped_invalid,
+            'message': f'{len(recipients)} message(s) queued for background delivery.',
         })
 
+    except Exception as e:
+        return JsonResponse({'success': False, 'message': str(e)}, status=500)
+
+
+def _serialize_wish_campaign(campaign, include_errors=False):
+    from django.db.models import Count, Q
+    counts = campaign.recipients.aggregate(
+        total=Count('id'),
+        sent=Count('id', filter=Q(status='sent')),
+        failed=Count('id', filter=Q(status='failed')),
+        skipped=Count('id', filter=Q(status='skipped')),
+        pending=Count('id', filter=Q(status__in=('pending', 'processing'))),
+    )
+    total = counts['total']
+    done = counts['sent'] + counts['failed'] + counts['skipped']
+    progress = round((done / total) * 100, 1) if total > 0 else 0.0
+    data = {
+        'id': str(campaign.id),
+        'title': campaign.title or campaign.wawy_template_name or 'Broadcast',
+        'template_name': campaign.wawy_template_name or campaign.template_name or '',
+        'var_2': campaign.var_2 or '',
+        'status': campaign.status,
+        'total': total,
+        'sent': counts['sent'],
+        'failed': counts['failed'],
+        'skipped': counts['skipped'],
+        'pending': counts['pending'],
+        'progress_percent': progress,
+        'daily_limit': campaign.daily_limit,
+        'date_added': campaign.date_added.isoformat() if campaign.date_added else '',
+        'started_at': campaign.started_at.isoformat() if campaign.started_at else '',
+        'completed_at': campaign.completed_at.isoformat() if campaign.completed_at else '',
+    }
+    if include_errors:
+        failed_rows = campaign.recipients.filter(status='failed').order_by('-updated_at')[:10]
+        data['errors'] = [
+            f"{r.customer_name or r.phone} ({r.phone}): {r.error_message or 'Failed'}"
+            for r in failed_rows
+        ]
+    return data
+
+
+@csrf_exempt
+def api_whatsapp_broadcast_status(request, campaign_id=None):
+    """GET: Status of a specific WishCampaign or list recent campaigns for company/branch."""
+    if request.method != 'GET':
+        return JsonResponse({'success': False, 'message': 'Only GET allowed'}, status=405)
+
+    user = get_user_from_token(request)
+    if not user:
+        return JsonResponse({'success': False, 'message': 'Unauthorized'}, status=401)
+
+    try:
+        from .models import WishCampaign
+        from client_management.permissions import get_user_data_scope
+
+        scope_type, scoped_company, scoped_branch = get_user_data_scope(user)
+        qs = WishCampaign.objects.filter(is_deleted=False)
+        if scope_type == 'company' and scoped_company:
+            qs = qs.filter(company=scoped_company)
+        elif scope_type == 'branch' and scoped_branch:
+            qs = qs.filter(company=scoped_company, branch=scoped_branch)
+        elif scope_type != 'all':
+            qs = qs.none()
+
+        cid = str(campaign_id or request.GET.get('campaign_id') or '').strip()
+        if cid:
+            campaign = qs.filter(id=cid).first()
+            if not campaign:
+                return JsonResponse({'success': False, 'message': 'Campaign not found'}, status=404)
+            return JsonResponse({
+                'success': True,
+                'campaign': _serialize_wish_campaign(campaign, include_errors=True),
+            })
+
+        campaigns = qs.order_by('-date_added')[:20]
+        return JsonResponse({
+            'success': True,
+            'campaigns': [_serialize_wish_campaign(c, include_errors=False) for c in campaigns],
+        })
+    except Exception as e:
+        return JsonResponse({'success': False, 'message': str(e)}, status=500)
+
+
+@csrf_exempt
+def api_whatsapp_broadcast_retry(request):
+    """POST: Re-queue only failed recipients of a WishCampaign back to pending."""
+    if request.method != 'POST':
+        return JsonResponse({'success': False, 'message': 'Only POST allowed'}, status=405)
+
+    user = get_user_from_token(request)
+    if not user:
+        return JsonResponse({'success': False, 'message': 'Unauthorized'}, status=401)
+
+    try:
+        from .models import WishCampaign
+        from client_management.permissions import get_user_data_scope
+
+        data = json.loads(request.body or '{}')
+        campaign_id = str(data.get('campaign_id') or '').strip()
+        if not campaign_id:
+            return JsonResponse({'success': False, 'message': 'campaign_id is required'}, status=400)
+
+        scope_type, scoped_company, scoped_branch = get_user_data_scope(user)
+        qs = WishCampaign.objects.filter(id=campaign_id, is_deleted=False)
+        if scope_type == 'company' and scoped_company:
+            qs = qs.filter(company=scoped_company)
+        elif scope_type == 'branch' and scoped_branch:
+            qs = qs.filter(company=scoped_company, branch=scoped_branch)
+        elif scope_type != 'all':
+            qs = qs.none()
+
+        campaign = qs.first()
+        if not campaign:
+            return JsonResponse({'success': False, 'message': 'Campaign not found'}, status=404)
+
+        requeued = campaign.recipients.filter(status='failed').update(
+            status='pending',
+            error_message='',
+        )
+        if requeued == 0:
+            return JsonResponse({
+                'success': False,
+                'message': 'No failed recipients to retry.',
+            }, status=400)
+
+        campaign.status = 'queued'
+        campaign.completed_at = None
+        campaign.save(update_fields=['status', 'completed_at'])
+
+        return JsonResponse({
+            'success': True,
+            'requeued': requeued,
+            'campaign': _serialize_wish_campaign(campaign, include_errors=False),
+            'message': f'{requeued} failed message(s) re-queued for sending.',
+        })
     except Exception as e:
         return JsonResponse({'success': False, 'message': str(e)}, status=500)
 

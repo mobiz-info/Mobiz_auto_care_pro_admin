@@ -1,3 +1,4 @@
+import uuid
 from django.db import models
 from django.core.exceptions import ValidationError
 from PIL import Image
@@ -975,6 +976,87 @@ class StaffPayslip(BaseModel):
 
     def __str__(self):
         return f"{self.payslip_number} - {self.staff.name} ({self.salary_month.strftime('%b %Y')})"
+
+
+class WishCampaign(BaseModel):
+    """Queued bulk WhatsApp wish / broadcast campaign processed in background."""
+    STATUS_CHOICES = (
+        ('queued', 'Queued'),
+        ('processing', 'Processing'),
+        ('completed', 'Completed'),
+        ('completed_with_errors', 'Completed with Errors'),
+        ('failed', 'Failed'),
+        ('cancelled', 'Cancelled'),
+    )
+    RECIPIENT_TYPE_CHOICES = (
+        ('all_customers', 'All Customers'),
+        ('inactive_customers', 'Inactive Customers'),
+        ('specific_customers', 'Specific Customers'),
+    )
+
+    company = models.ForeignKey(Client, on_delete=models.CASCADE, related_name='wish_campaigns')
+    branch = models.ForeignKey(Branch, on_delete=models.SET_NULL, null=True, blank=True, related_name='wish_campaigns')
+    title = models.CharField(max_length=200, blank=True, default='')
+    template_name = models.CharField(max_length=120, blank=True, default='')
+    wawy_template_name = models.CharField(max_length=100, blank=True, default='')
+    message_template = models.TextField()
+    var_2 = models.CharField(max_length=200, blank=True, default='')
+    recipient_type = models.CharField(max_length=30, choices=RECIPIENT_TYPE_CHOICES, default='all_customers')
+    status = models.CharField(max_length=30, choices=STATUS_CHOICES, default='queued', db_index=True)
+    total_count = models.PositiveIntegerField(default=0)
+    sent_count = models.PositiveIntegerField(default=0)
+    failed_count = models.PositiveIntegerField(default=0)
+    skipped_count = models.PositiveIntegerField(default=0)
+    daily_limit = models.PositiveIntegerField(
+        default=0,
+        help_text='Max messages per day for this campaign (0 = no daily limit).',
+    )
+    started_at = models.DateTimeField(null=True, blank=True)
+    completed_at = models.DateTimeField(null=True, blank=True)
+
+    class Meta:
+        ordering = ['-date_added']
+        indexes = [
+            models.Index(fields=['company', 'status']),
+        ]
+
+    def __str__(self):
+        return f"{self.title or self.wawy_template_name or 'Wish Campaign'} ({self.status})"
+
+
+class WishRecipient(models.Model):
+    """Single queued WhatsApp message recipient belonging to a WishCampaign."""
+    STATUS_CHOICES = (
+        ('pending', 'Pending'),
+        ('processing', 'Processing'),
+        ('sent', 'Sent'),
+        ('failed', 'Failed'),
+        ('skipped', 'Skipped'),
+    )
+
+    id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
+    campaign = models.ForeignKey(WishCampaign, on_delete=models.CASCADE, related_name='recipients')
+    customer = models.ForeignKey(Customer, on_delete=models.SET_NULL, null=True, blank=True, related_name='wish_recipients')
+    customer_name = models.CharField(max_length=200, blank=True, default='')
+    branch_name = models.CharField(max_length=200, blank=True, default='')
+    phone = models.CharField(max_length=30, db_index=True)
+    message = models.TextField()
+    status = models.CharField(max_length=20, choices=STATUS_CHOICES, default='pending', db_index=True)
+    error_message = models.TextField(blank=True, default='')
+    attempts = models.PositiveSmallIntegerField(default=0)
+    sent_at = models.DateTimeField(null=True, blank=True)
+    updated_at = models.DateTimeField(auto_now=True)
+    date_added = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ['date_added']
+        indexes = [
+            models.Index(fields=['status', 'campaign']),
+            models.Index(fields=['campaign', 'status']),
+        ]
+
+    def __str__(self):
+        return f"{self.customer_name or self.phone} - {self.status}"
 
 
 class TodayQueueEntry(BaseModel):
